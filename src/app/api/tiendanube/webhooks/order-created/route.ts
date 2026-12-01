@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verificarFirmaTiendanube } from "@/lib/tiendanube-webhook";
 import { prisma } from "@/lib/prisma";
-import { crearVentaCore } from "@/lib/ventas";
+import { crearVentaCore, agregarPagoVentaCore } from "@/lib/ventas";
 import { buscarOCrearCliente } from "@/lib/clientes";
 import { sendTelegramMessage } from "@/lib/telegram";
 import {
@@ -33,6 +33,10 @@ type PedidoTiendanube = {
     zipcode?: string | null;
   } | null;
   shipping_cost_customer: string;
+  gateway: string | null;
+  payment_status: string | null;
+  total_paid: string;
+  paid_at: string | null;
   products: {
     sku: string | null;
     name: string;
@@ -169,11 +173,13 @@ export async function POST(req: NextRequest) {
         dni: pedido.customer.identification,
       });
 
+      const esPagoNube = pedido.gateway === "pago-nube" && pedido.payment_status === "paid";
+
       const venta = await crearVentaCore(
         {
           clienteId: cliente.clienteId,
           canalVenta: "TIENDANUBE",
-          medioPago: "Tiendanube",
+          medioPago: esPagoNube ? "Pagos Nube" : "Tiendanube",
           costoEnvio,
           facturado: false,
           usuarioId: usuarioSistema.id,
@@ -182,6 +188,24 @@ export async function POST(req: NextRequest) {
         },
         tx
       );
+
+      // Tiendanube no expone la comisión de Pagos Nube ni la fecha real de
+      // acreditación en la cuenta por API: se precarga el pago con lo que sí
+      // viene (monto y fecha de pago) y esos dos campos quedan para completar a mano.
+      if (esPagoNube) {
+        await agregarPagoVentaCore(
+          venta.ventaId,
+          {
+            monto: Number(pedido.total_paid),
+            comision: 0,
+            medioPago: "Pagos Nube",
+            fechaPago: pedido.paid_at ? new Date(pedido.paid_at) : new Date(),
+            fechaAcreditacion: null,
+          },
+          usuarioSistema.id,
+          tx
+        );
+      }
 
       const { huboPendienteHym } = await registrarPendientesCompra(tx, venta.productosStockNegativo);
 
