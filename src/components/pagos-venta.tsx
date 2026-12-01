@@ -104,8 +104,8 @@ export function PagosVenta({
               <th className="pb-1 font-normal">Fecha</th>
               <th className="pb-1 font-normal">Medio</th>
               <th className="pb-1 font-normal text-right">Monto</th>
-              <th className="pb-1 font-normal text-right">Comisión</th>
-              <th className="pb-1 font-normal">Acreditación</th>
+              <th className="pb-1 pr-6 font-normal text-right">Comisión</th>
+              <th className="pb-1 pl-6 font-normal">Acreditación</th>
               <th className="pb-1 font-normal">Cobrado por</th>
               <th className="pb-1"></th>
             </tr>
@@ -116,10 +116,10 @@ export function PagosVenta({
                 <td className="py-1">{fmtDate(p.fechaPago)}</td>
                 <td className="py-1">{p.medioPago}</td>
                 <td className="py-1 text-right font-medium">{fmt(Number(p.monto))}</td>
-                <td className="py-1 text-right text-gray-500">
+                <td className="py-1 pr-6 text-right text-gray-500">
                   {Number(p.comision) > 0 ? fmt(Number(p.comision)) : "—"}
                 </td>
-                <td className="py-1">{p.fechaAcreditacion ? fmtDate(p.fechaAcreditacion) : "—"}</td>
+                <td className="py-1 pl-6">{p.fechaAcreditacion ? fmtDate(p.fechaAcreditacion) : "—"}</td>
                 <td className="py-1">{p.cobradoPor ? `${p.cobradoPor.apellido}, ${p.cobradoPor.nombre}` : "—"}</td>
                 <td className="py-1 text-right">
                   <form action={eliminarPagoVenta}>
