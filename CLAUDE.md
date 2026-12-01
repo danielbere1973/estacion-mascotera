@@ -31,7 +31,9 @@ gastos, reportes, logística y marketing). Lo usan los socios (Daniel y Pablo). 
   (Pablo es colaborador con permiso de escritura), rama principal `master`. **El repo es público.**
 - En el historial se ve que se trabaja con ramas `feature/<algo>` mergeadas por PR. No pushear a `master`
   ni crear ramas/PRs sin preguntarle antes a Pablo cómo lo coordinan con Daniel (ramas, PRs, quién deploya).
-- Deploy en Vercel (URL pública según `.env.example`: `https://sistema-em.vercel.app`).
+- Deploy en Vercel: el proyecto que vale es `estacion-mascotera` de la cuenta de Daniel (`danielbere1973s-projects`),
+  compartido con Pablo. El proyecto `estacionmascotera` del equipo `estacionmascotera` sobra y hay que sacarlo.
+  URL pública según `.env.example`: `https://sistema-em.vercel.app`.
 
 ## Desarrollo local (Windows)
 - `dev.bat` levanta la app en http://localhost:3010 (usa `NODE_OPTIONS=--use-system-ca`). Está excluido de git
