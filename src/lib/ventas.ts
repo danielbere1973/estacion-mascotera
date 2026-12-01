@@ -293,6 +293,8 @@ export function calcularTotalACobrar(detalles: { cantidad: number; precioVentaUn
 
 export type PagoVentaInput = {
   monto: number;
+  // Opcional: si viene, se guarda en el pago y genera su costo de cobranza vinculado.
+  comision?: number;
   medioPago: string;
   fechaPago?: Date;
   fechaAcreditacion?: Date | null;
@@ -333,6 +335,7 @@ export async function agregarPagoVentaCore(
       data: {
         ventaId,
         monto: input.monto,
+        comision: input.comision ?? 0,
         medioPago: input.medioPago,
         fechaPago: input.fechaPago ?? new Date(),
         fechaAcreditacion: input.fechaAcreditacion ?? null,
