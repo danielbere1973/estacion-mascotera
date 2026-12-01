@@ -17,7 +17,6 @@ type MedioPago = { id: number; nombre: string };
 type Pago = {
   id: number;
   monto: string;
-  comision: string;
   medioPago: string;
   fechaPago: string | Date;
   fechaAcreditacion: string | Date | null;
@@ -44,7 +43,6 @@ export function PagosVenta({
 }) {
   const [mostrarForm, setMostrarForm] = useState(false);
   const [montoForm, setMontoForm] = useState(0);
-  const [comisionForm, setComisionForm] = useState(0);
 
   const totalPagado = pagos.reduce((acc, p) => acc + Number(p.monto), 0);
   const saldoPendiente = Math.max(totalACobrar - totalPagado, 0);
@@ -74,7 +72,6 @@ export function PagosVenta({
                   {fmtDate(p.fechaPago)} · {p.medioPago}
                 </p>
                 <p className="text-xs text-gray-500">
-                  {Number(p.comision) > 0 && <>Comisión {fmt(Number(p.comision))} · </>}
                   Acred. {p.fechaAcreditacion ? fmtDate(p.fechaAcreditacion) : "—"}
                   {p.cobradoPor && <> · {p.cobradoPor.apellido}, {p.cobradoPor.nombre}</>}
                 </p>
@@ -104,7 +101,6 @@ export function PagosVenta({
               <th className="pb-1 font-normal">Fecha</th>
               <th className="pb-1 font-normal">Medio</th>
               <th className="pb-1 font-normal text-right">Monto</th>
-              <th className="pb-1 pr-6 font-normal text-right">Comisión</th>
               <th className="pb-1 pl-6 font-normal">Acreditación</th>
               <th className="pb-1 font-normal">Cobrado por</th>
               <th className="pb-1"></th>
@@ -116,9 +112,6 @@ export function PagosVenta({
                 <td className="py-1">{fmtDate(p.fechaPago)}</td>
                 <td className="py-1">{p.medioPago}</td>
                 <td className="py-1 text-right font-medium">{fmt(Number(p.monto))}</td>
-                <td className="py-1 pr-6 text-right text-gray-500">
-                  {Number(p.comision) > 0 ? fmt(Number(p.comision)) : "—"}
-                </td>
                 <td className="py-1 pl-6">{p.fechaAcreditacion ? fmtDate(p.fechaAcreditacion) : "—"}</td>
                 <td className="py-1">{p.cobradoPor ? `${p.cobradoPor.apellido}, ${p.cobradoPor.nombre}` : "—"}</td>
                 <td className="py-1 text-right">
@@ -153,7 +146,6 @@ export function PagosVenta({
               type="button"
               onClick={() => {
                 setMontoForm(saldoPendiente);
-                setComisionForm(0);
                 setMostrarForm(true);
               }}
               className="rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
@@ -183,24 +175,6 @@ export function PagosVenta({
                     onChange={(e) => setMontoForm(Number(e.target.value))}
                     className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs"
                   />
-                </div>
-                <div className="space-y-0.5">
-                  <label className="text-[10px] font-medium text-gray-500">Comisión $</label>
-                  <input
-                    type="number"
-                    name="comision"
-                    min={0}
-                    step="0.01"
-                    value={comisionForm}
-                    onChange={(e) => setComisionForm(Number(e.target.value))}
-                    className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs"
-                  />
-                </div>
-                <div className="space-y-0.5">
-                  <label className="text-[10px] font-medium text-gray-500">Neto a recibir</label>
-                  <p className="rounded-md bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-800">
-                    {fmt(Math.max(montoForm - comisionForm, 0))}
-                  </p>
                 </div>
                 <div className="space-y-0.5">
                   <label className="text-[10px] font-medium text-gray-500">Medio de pago</label>

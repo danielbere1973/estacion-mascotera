@@ -419,7 +419,6 @@ export async function agregarPagoVenta(formData: FormData) {
   if (ventaId === null) throw new Error("Venta inválida.");
 
   const monto = Number(formData.get("monto"));
-  const comision = Number(formData.get("comision") || 0);
   const medioPago = formData.get("medioPago")?.toString().trim();
   const fechaPagoRaw = formData.get("fechaPago")?.toString().trim();
   const fechaPago = fechaPagoRaw ? new Date(fechaPagoRaw) : new Date();
@@ -433,7 +432,7 @@ export async function agregarPagoVenta(formData: FormData) {
 
   await agregarPagoVentaCore(
     ventaId,
-    { monto, comision, medioPago, fechaPago, fechaAcreditacion, descripcion, cobradoPorId },
+    { monto, medioPago, fechaPago, fechaAcreditacion, descripcion, cobradoPorId },
     Number(session.user.id)
   );
 

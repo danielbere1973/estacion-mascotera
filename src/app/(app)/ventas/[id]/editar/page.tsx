@@ -106,7 +106,6 @@ export default async function EditarVentaPage({
   const pagosPlain = venta.pagos.map((p) => ({
     id: p.id,
     monto: p.monto.toString(),
-    comision: p.comision.toString(),
     medioPago: p.medioPago,
     fechaPago: p.fechaPago,
     fechaAcreditacion: p.fechaAcreditacion,
