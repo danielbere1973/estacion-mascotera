@@ -19,7 +19,19 @@ export default async function LogisticaPage({
   const [clientes, activos, ventasIniciales] = await Promise.all([
     prisma.cliente.findMany({
       orderBy: { nombre: "asc" },
-      select: { id: true, nombre: true, apellido: true, telefono: true },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        telefono: true,
+        // Dirección para mostrarla con el link a Waze al compartir la ubicación.
+        direccion: true,
+        altura: true,
+        piso: true,
+        dpto: true,
+        localidad: true,
+        cp: true,
+      },
     }),
     listarSeguimientosActivos(),
     clienteInicial ? ventasDeCliente(clienteInicial) : [],

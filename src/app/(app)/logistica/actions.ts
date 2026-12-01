@@ -112,7 +112,19 @@ export async function listarSeguimientosActivos() {
       ubicacionAt: true,
       venceAt: true,
       kmRecorridos: true,
-      cliente: { select: { nombre: true, apellido: true, telefono: true } },
+      cliente: {
+        select: {
+          nombre: true,
+          apellido: true,
+          telefono: true,
+          direccion: true,
+          altura: true,
+          piso: true,
+          dpto: true,
+          localidad: true,
+          cp: true,
+        },
+      },
       usuario: { select: { nombre: true, apellido: true } },
     },
   });
