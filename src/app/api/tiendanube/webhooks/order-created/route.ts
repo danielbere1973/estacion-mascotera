@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verificarFirmaTiendanube } from "@/lib/tiendanube-webhook";
 import { prisma } from "@/lib/prisma";
-import { crearVentaCore, agregarPagoVentaCore } from "@/lib/ventas";
+import { crearVentaCore, agregarPagoVentaCore, obtenerOCrearProductoSinVincular, type ItemVentaInput } from "@/lib/ventas";
 import { buscarOCrearCliente } from "@/lib/clientes";
 import { sendTelegramMessage } from "@/lib/telegram";
 import {
@@ -130,28 +130,23 @@ export async function POST(req: NextRequest) {
   });
   const productoPorSku = new Map(productos.map((p) => [p.skuInterno, p.id]));
 
-  const skusNoResueltos: string[] = [];
+  // Un producto sin SKU vinculado no debe hacer perder la venta: el cliente ya
+  // pagó. Se carga igual con un producto placeholder y se guarda el nombre/SKU
+  // real pedido para que alguien lo reemplace por el producto definitivo.
+  const itemsSinResolver: { sku: string | null; name: string; quantity: string; price: string }[] = [];
   const items = pedido.products
     .map((p) => {
-      if (!p.sku || !productoPorSku.has(p.sku)) {
-        if (p.sku) skusNoResueltos.push(p.sku);
-        return null;
+      if (p.sku && productoPorSku.has(p.sku)) {
+        return {
+          productoId: productoPorSku.get(p.sku)!,
+          cantidad: Number(p.quantity),
+          precioVentaUnitario: Number(p.price),
+        };
       }
-      return {
-        productoId: productoPorSku.get(p.sku)!,
-        cantidad: Number(p.quantity),
-        precioVentaUnitario: Number(p.price),
-      };
+      itemsSinResolver.push(p);
+      return null;
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
-
-  if (items.length === 0) {
-    console.error(`order-created: ningún SKU resuelto para el pedido ${pedido.number}`, skusNoResueltos);
-    await sendTelegramMessage(
-      `⚠️ Pedido Tiendanube #${pedido.number} sin productos con SKU vinculado. SKUs: ${skusNoResueltos.join(", ") || "(sin SKU)"}`
-    );
-    return NextResponse.json({ ok: true, error: "Sin productos con SKU vinculado" });
-  }
 
   const usuarioSistema = await prisma.usuario.findFirstOrThrow({ where: { email: USUARIO_SISTEMA_EMAIL } });
 
@@ -175,6 +170,21 @@ export async function POST(req: NextRequest) {
 
       const esPagoNube = pedido.gateway === "pago-nube" && pedido.payment_status === "paid";
 
+      let productoSinVincularId: number | null = null;
+      const itemsFinales: ItemVentaInput[] = [...items];
+      if (itemsSinResolver.length > 0) {
+        const productoSinVincular = await obtenerOCrearProductoSinVincular(tx);
+        productoSinVincularId = productoSinVincular.id;
+        for (const p of itemsSinResolver) {
+          itemsFinales.push({
+            productoId: productoSinVincular.id,
+            cantidad: Number(p.quantity),
+            precioVentaUnitario: Number(p.price),
+            nombreOriginalTiendanube: `${p.name}${p.sku ? ` (SKU: ${p.sku})` : ""}`,
+          });
+        }
+      }
+
       const venta = await crearVentaCore(
         {
           clienteId: cliente.clienteId,
@@ -184,9 +194,16 @@ export async function POST(req: NextRequest) {
           facturado: false,
           usuarioId: usuarioSistema.id,
           tiendanubeOrderId: pedido.id,
-          items,
+          items: itemsFinales,
         },
         tx
+      );
+
+      // El producto placeholder no tiene stock real: su "faltante" no es un
+      // problema de reposición, así que no debe generar pendiente de compra
+      // ni aparecer en el aviso de stock (ya se avisa aparte, como SKU sin vincular).
+      const productosStockNegativoReal = venta.productosStockNegativo.filter(
+        (p) => p.productoId !== productoSinVincularId
       );
 
       // Tiendanube no expone la comisión de Pagos Nube ni la fecha real de
@@ -207,12 +224,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { huboPendienteHym } = await registrarPendientesCompra(tx, venta.productosStockNegativo);
+      const { huboPendienteHym } = await registrarPendientesCompra(tx, productosStockNegativoReal);
 
       return {
         ventaId: venta.ventaId,
         clienteId: cliente.clienteId,
-        productosStockNegativo: venta.productosStockNegativo,
+        productosStockNegativo: productosStockNegativoReal,
         huboPendienteHym,
       };
     });
@@ -251,8 +268,12 @@ export async function POST(req: NextRequest) {
   }
 
   const avisoSkus =
-    skusNoResueltos.length > 0
-      ? `\n\n⚠️ Hay productos sin vincular a un SKU interno, revisalos a mano: ${skusNoResueltos.join(", ")}`
+    itemsSinResolver.length > 0
+      ? `\n\n🚨 ${itemsSinResolver.length} producto(s) sin SKU vinculado, cargados con placeholder "Artículo sin vincular": ${itemsSinResolver
+          .map((p) => `${p.name}${p.sku ? ` (SKU ${p.sku})` : ""}`)
+          .join(", ")}. Hay que crear el producto y reemplazarlo en la venta. Contacto: ${nombre} ${apellido}${
+          pedido.customer.phone ? ` · ${pedido.customer.phone}` : ""
+        }`
       : "";
   const avisoStock =
     productosStockNegativo.length > 0
@@ -261,7 +282,7 @@ export async function POST(req: NextRequest) {
         : `\n\n⚠️ ${productosStockNegativo.map((p) => p.nombre).join(", ")} se quedó sin stock y no tiene proveedor mayorista cargado — hay que reponerlo a mano.`
       : "\n\n✅ Hay stock de todo, ya podés preparar el envío.";
   await sendTelegramMessage(
-    `🎉 ¡Nueva venta por Tiendanube!\nCliente: ${nombre} ${apellido}\nPedido #${pedido.number} · ${items.length} producto(s)${avisoSkus}${avisoStock}`
+    `🎉 ¡Nueva venta por Tiendanube!\nCliente: ${nombre} ${apellido}\nPedido #${pedido.number} · ${pedido.products.length} producto(s)${avisoSkus}${avisoStock}`
   );
 
   return NextResponse.json({ ok: true, ventaId });

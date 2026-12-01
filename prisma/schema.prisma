@@ -304,6 +304,11 @@ model DetalleVenta {
   precioVentaUnitario Decimal
   descuentoPorcentaje Decimal            @default(0)
   precioCostoUnitario Decimal?
+  // Solo se completa cuando productoId apunta al producto placeholder "Artículo
+  // sin vincular" (pedido de Tiendanube con SKU sin contrapartida en el sistema):
+  // guarda el nombre/SKU real pedido, para poder crear el producto definitivo y
+  // reemplazar este ítem más tarde.
+  nombreOriginalTiendanube String?
   producto            Producto           @relation(fields: [productoId], references: [id])
   venta               Venta              @relation(fields: [ventaId], references: [id], onDelete: Cascade)
   ventaConsignacion   VentaConsignacion?

@@ -61,6 +61,7 @@ export default async function EditarVentaPage({
     cantidad: d.cantidad,
     precioVentaUnitario: d.precioVentaUnitario.toString(),
     descuentoPorcentaje: d.descuentoPorcentaje.toString(),
+    nombreOriginalTiendanube: d.nombreOriginalTiendanube,
   }));
 
   const consignadosPorProducto = new Map<

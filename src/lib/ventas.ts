@@ -8,7 +8,33 @@ export type ItemVentaInput = {
   precioVentaUnitario: number;
   descuentoPorcentaje?: number;
   detalleConsignacionId?: number | null;
+  nombreOriginalTiendanube?: string | null;
 };
+
+// Producto fijo y reutilizable para pedidos de Tiendanube con un SKU que no
+// tiene contrapartida en el sistema. Permite cargar la venta igual (el cliente
+// ya pagó) sin violar que DetalleVenta.productoId es obligatorio; se espera
+// que alguien reemplace el ítem por el producto real una vez creado.
+const SKU_ARTICULO_SIN_VINCULAR = "SIN-VINCULAR";
+
+export async function obtenerOCrearProductoSinVincular(tx: Prisma.TransactionClient) {
+  const existente = await tx.producto.findUnique({ where: { skuInterno: SKU_ARTICULO_SIN_VINCULAR } });
+  if (existente) return existente;
+
+  return tx.producto.create({
+    data: {
+      skuInterno: SKU_ARTICULO_SIN_VINCULAR,
+      nombre: "⚠️ Artículo sin vincular - revisar",
+      marca: "N/A",
+      categoria: "N/A",
+      presentacion: "INDIVIDUAL",
+      stockActual: 0,
+      precioCostoUnitario: 0,
+      precioVenta: 0,
+      activo: false,
+    },
+  });
+}
 
 export type CostoVentaInput = {
   concepto: string;
@@ -149,6 +175,7 @@ async function ejecutarCrearVenta(tx: Prisma.TransactionClient, inputOriginal: C
           precioVentaUnitario: item.precioVentaUnitario,
           descuentoPorcentaje: item.descuentoPorcentaje ?? 0,
           precioCostoUnitario: preciosCosto.get(item.productoId),
+          nombreOriginalTiendanube: item.nombreOriginalTiendanube ?? null,
         })),
       },
     },

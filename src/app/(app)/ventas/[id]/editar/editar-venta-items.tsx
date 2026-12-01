@@ -28,6 +28,7 @@ type DetalleExistente = {
   cantidad: number;
   precioVentaUnitario: string;
   descuentoPorcentaje: string;
+  nombreOriginalTiendanube?: string | null;
 };
 
 type Row = {
@@ -41,6 +42,7 @@ type Row = {
   descuentoMonto: string;
   detalleConsignacionId: string;
   stockBase: number; // stock disponible considerando lo ya reservado por este ítem
+  nombreOriginalTiendanube: string | null;
 };
 
 export function EditarVentaItems({
@@ -68,6 +70,7 @@ export function EditarVentaItems({
         descuentoMonto: valorBruto > 0 ? (valorBruto * pct / 100).toFixed(2) : "0",
         detalleConsignacionId: "",
         stockBase: (producto?.stockActual ?? 0) + d.cantidad,
+        nombreOriginalTiendanube: d.nombreOriginalTiendanube ?? null,
       };
     })
   );
@@ -87,6 +90,7 @@ export function EditarVentaItems({
         descuentoMonto: "0",
         detalleConsignacionId: "",
         stockBase: 0,
+        nombreOriginalTiendanube: null,
       },
     ]);
     setNextKey((k) => k + 1);
@@ -318,6 +322,11 @@ export function EditarVentaItems({
             )}
             {!esNuevo && row.stockBase > 0 && (
               <span className="col-span-2 basis-full text-xs text-gray-400">Stock disponible: {row.stockBase}</span>
+            )}
+            {row.nombreOriginalTiendanube && (
+              <span className="col-span-2 basis-full rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
+                🚨 Pedido real de Tiendanube: "{row.nombreOriginalTiendanube}" — crear el producto y reemplazar este ítem.
+              </span>
             )}
           </div>
         );
