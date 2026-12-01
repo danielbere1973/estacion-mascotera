@@ -54,6 +54,7 @@ export type Movimiento = {
   titulo: string;
   detalle?: string;
   href?: string;
+  medioPago?: string; // solo en ventas
 };
 
 const pesos = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 });
@@ -69,6 +70,10 @@ const detalleCompra = (c: { cantidad: number; precioCostoUnitario: unknown; desc
   (Number(c.descuentoPorcentaje) ? ` − ${Number(c.descuentoPorcentaje)}%` : "") +
   (Number(c.costoEnvio ?? 0) ? ` + envío $${pesos(Number(c.costoEnvio))}` : "");
 const nombreCliente = (c: { nombre: string; apellido: string }) => `${c.nombre} ${c.apellido}`.trim();
+// Medio de pago de una venta: los de sus pagos registrados (sin repetir); si no tiene pagos, el que se
+// cargó en la venta.
+const medioPagoVenta = (v: { medioPago: string; pagos: { medioPago: string }[] }) =>
+  v.pagos.length > 0 ? [...new Set(v.pagos.map((p) => p.medioPago))].join(", ") : v.medioPago;
 
 // Todos los movimientos del rango (sin desde/hasta = todo).
 export async function getMovimientos(rango: Rango): Promise<Movimiento[]> {
@@ -80,6 +85,8 @@ export async function getMovimientos(rango: Rango): Promise<Movimiento[]> {
         fechaVenta: true,
         esVentaInterna: true,
         costoEnvio: true,
+        medioPago: true,
+        pagos: { select: { medioPago: true }, orderBy: { fechaPago: "asc" } },
         cliente: { select: { nombre: true, apellido: true } },
         detalles: {
           select: { cantidad: true, precioVentaUnitario: true, descuentoPorcentaje: true, producto: { select: { nombre: true } } },
@@ -135,6 +142,7 @@ export async function getMovimientos(rango: Rango): Promise<Movimiento[]> {
       titulo,
       detalle: v.detalles.map((d) => `${d.cantidad}x ${d.producto.nombre}`).join(", ") + (envio ? ` · envío $${pesos(envio)}` : ""),
       href,
+      medioPago: medioPagoVenta(v),
     });
     const comision = v.costos.reduce((acc, c) => acc + Number(c.montoCalculado), 0);
     if (comision) {
@@ -247,7 +255,8 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
       costoEnvio: true,
       cliente: { select: { nombre: true, apellido: true } },
       detalles: { select: { cantidad: true, precioVentaUnitario: true, descuentoPorcentaje: true } },
-      pagos: { select: { monto: true, fechaAcreditacion: true }, orderBy: { fechaPago: "asc" } },
+      medioPago: true,
+      pagos: { select: { monto: true, fechaAcreditacion: true, medioPago: true }, orderBy: { fechaPago: "asc" } },
     },
   });
   const hoy = diaArgentina.format(new Date());
@@ -275,6 +284,7 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
           `Total $${pesos(total)} · acreditado $${pesos(pagado)}` +
           (sinAcreditar > 0.01 ? ` · registrado sin acreditar $${pesos(sinAcreditar)}` : ""),
         href: `/ventas/${v.id}/editar`,
+        medioPago: medioPagoVenta(v),
       },
     ];
   });

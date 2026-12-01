@@ -12,7 +12,8 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { aIso, rangoDesdeParams } from "../fechas";
 
 // pagos: solo en las ventas pendientes de cobro, para mostrar la fecha de acreditación de cada pago.
-type Fila = { fecha: Date; monto: number; titulo: string; detalle?: string; href?: string; pagos?: PagoPendiente[] };
+// medioPago: solo en las ventas.
+type Fila = { fecha: Date; monto: number; titulo: string; detalle?: string; href?: string; medioPago?: string; pagos?: PagoPendiente[] };
 type Seccion = { titulo: string; filas: Fila[] };
 
 // fechaAcreditacion es una fecha sola guardada a medianoche UTC: se muestra el día tal cual.
@@ -99,7 +100,6 @@ export default async function DetalleDashboard2Page({
   const cantidad = resultado.secciones.reduce((acc, s) => acc + s.filas.length, 0);
   const variasSecciones = resultado.secciones.length > 1;
   const conAcreditacion = resultado.secciones.some((s) => s.filas.some((f) => f.pagos));
-  const columnas = conAcreditacion ? 4 : 3;
 
   return (
     <div className="space-y-4">
@@ -115,6 +115,8 @@ export default async function DetalleDashboard2Page({
       {resultado.secciones.map((s) => {
         const filas = [...s.filas].sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
         const subtotal = filas.reduce((a, f) => a + f.monto, 0);
+        const conMedioPago = s.filas.some((f) => f.medioPago !== undefined);
+        const columnas = 3 + (conMedioPago ? 1 : 0) + (conAcreditacion ? 1 : 0);
         return (
           <section key={s.titulo} className="space-y-2">
             {variasSecciones && (
@@ -129,6 +131,7 @@ export default async function DetalleDashboard2Page({
                   <tr className="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                     <th className="px-3 py-2">Fecha</th>
                     <th className="px-3 py-2">Concepto</th>
+                    {conMedioPago && <th className="px-3 py-2">Medio de pago</th>}
                     {conAcreditacion && <th className="px-3 py-2">Fecha acreditación</th>}
                     <th className="px-3 py-2 text-right">Importe</th>
                   </tr>
@@ -145,6 +148,9 @@ export default async function DetalleDashboard2Page({
                         )}
                         {f.detalle && <p className="text-xs text-gray-500">{f.detalle}</p>}
                       </td>
+                      {conMedioPago && (
+                        <td className="px-3 py-2 align-top text-gray-700">{f.medioPago || "—"}</td>
+                      )}
                       {conAcreditacion && (
                         <td className="px-3 py-2 align-top text-xs">
                           <Acreditaciones pagos={f.pagos ?? []} />
