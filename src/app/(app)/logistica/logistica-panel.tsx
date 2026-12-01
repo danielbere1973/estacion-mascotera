@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Combobox } from "@/components/combobox";
 import { INTERVALO_ACTUALIZACION_MS } from "@/lib/seguimiento";
 import { formatoKm } from "@/lib/km-recorridos";
+import { direccionCompleta, linkWaze } from "@/lib/direccion";
 import { PestanasLogistica } from "./pestanas";
 import {
   actualizarUbicacion,
@@ -39,7 +40,17 @@ const COLOR_PROPIO = "#2563eb";
 const COLOR_SIN_SENAL = "#9ca3af";
 const COLORES_EQUIPO = ["#16a34a", "#ea580c", "#9333ea", "#db2777"];
 
-interface Cliente {
+// Dirección del cliente (los mismos campos que en Clientes).
+interface DireccionCliente {
+  direccion: string;
+  altura: string | null;
+  piso: string | null;
+  dpto: string | null;
+  localidad: string | null;
+  cp: string | null;
+}
+
+interface Cliente extends DireccionCliente {
   id: number;
   nombre: string;
   apellido: string;
@@ -56,8 +67,26 @@ interface Seguimiento {
   ubicacionAt: Date | null;
   venceAt: Date;
   kmRecorridos: number;
-  cliente: { nombre: string; apellido: string; telefono: string };
+  cliente: DireccionCliente & { nombre: string; apellido: string; telefono: string };
   usuario: { nombre: string; apellido: string };
+}
+
+// Dirección del cliente con el link a Waze (el mismo que en Clientes y en el bot de
+// Telegram: abre la app y arranca a navegar).
+function DireccionWaze({ cliente, className = "" }: { cliente: DireccionCliente; className?: string }) {
+  if (!cliente.direccion.trim()) {
+    return <p className={`text-gray-400 ${className}`}>📍 Sin dirección cargada</p>;
+  }
+  return (
+    <a
+      href={linkWaze(cliente)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`block break-words text-blue-600 hover:underline ${className}`}
+    >
+      📍 {direccionCompleta(cliente)} <span className="whitespace-nowrap font-medium">· Abrir en Waze</span>
+    </a>
+  );
 }
 
 type Posicion = { latitud: number; longitud: number; precision: number | null };
@@ -286,6 +315,12 @@ export function LogisticaPanel({
           nombre: clienteSeleccionado.nombre,
           apellido: clienteSeleccionado.apellido,
           telefono: clienteSeleccionado.telefono,
+          direccion: clienteSeleccionado.direccion,
+          altura: clienteSeleccionado.altura,
+          piso: clienteSeleccionado.piso,
+          dpto: clienteSeleccionado.dpto,
+          localidad: clienteSeleccionado.localidad,
+          cp: clienteSeleccionado.cp,
         },
         usuario: { nombre: "", apellido: "" },
       });
@@ -413,6 +448,8 @@ export function LogisticaPanel({
             </div>
           </div>
 
+          <DireccionWaze cliente={mio.cliente} className="text-sm" />
+
           {!transmitiendo && (
             <div className="space-y-2 rounded-md bg-amber-50 p-3 text-sm text-amber-800">
               <p>Este celular no está mandando la ubicación (se recargó la página).</p>
@@ -491,6 +528,7 @@ export function LogisticaPanel({
                     {sinSenal(s) && <span className="text-amber-600"> (sin señal)</span>} · vence{" "}
                     {hora(s.venceAt)} · {formatoKm(s.id === mio?.id ? kmPropio : s.kmRecorridos)}
                   </p>
+                  <DireccionWaze cliente={s.cliente} className="text-xs" />
                 </div>
                 <div className="flex items-center gap-3">
                   <a
