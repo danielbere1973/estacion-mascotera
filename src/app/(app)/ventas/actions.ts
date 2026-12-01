@@ -311,8 +311,9 @@ export async function actualizarVenta(formData: FormData) {
     if (detallesFinales.length === 0) throw new Error("La venta debe tener al menos un producto.");
 
     // Costos de cobranza: se reemplazan por completo con lo enviado, lo que permite
-    // editarlos de forma retroactiva en ventas ya cargadas.
-    await tx.costoVenta.deleteMany({ where: { ventaId: id } });
+    // editarlos de forma retroactiva en ventas ya cargadas. Los generados automáticamente
+    // desde un pago (pagoVentaId) no se tocan acá: se mantienen en sync con su pago.
+    await tx.costoVenta.deleteMany({ where: { ventaId: id, pagoVentaId: null } });
     const subtotalProductos = detallesFinales.reduce(
       (acc, d) => acc + d.cantidad * d.precioVentaUnitario * (1 - d.descuentoPorcentaje / 100),
       0

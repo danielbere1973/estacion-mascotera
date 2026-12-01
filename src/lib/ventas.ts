@@ -341,6 +341,22 @@ export async function agregarPagoVentaCore(
       },
     });
 
+    // La comisión del pago impacta la rentabilidad como un costo de cobranza
+    // vinculado a este pago, para no depender de que se la tipee dos veces.
+    if (input.comision && input.comision > 0) {
+      await t.costoVenta.create({
+        data: {
+          ventaId,
+          concepto: `Comisión ${input.medioPago}`,
+          esPorcentaje: false,
+          valor: input.comision,
+          incluyeEnvio: false,
+          montoCalculado: input.comision,
+          pagoVentaId: pago.id,
+        },
+      });
+    }
+
     const nuevoTotalPagado = totalPagado + input.monto;
     await t.venta.update({
       where: { id: ventaId },

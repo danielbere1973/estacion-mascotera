@@ -312,19 +312,22 @@ model PagoVenta {
   cobradoPorId      Int?
   venta             Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
   cobradoPor        Usuario?  @relation("PagoVentaCobradoPor", fields: [cobradoPorId], references: [id])
+  costoVenta        CostoVenta?
 
   @@index([ventaId])
 }
 
 model CostoVenta {
-  id             Int     @id @default(autoincrement())
+  id             Int        @id @default(autoincrement())
   ventaId        Int
   concepto       String
-  esPorcentaje   Boolean @default(false)
+  esPorcentaje   Boolean    @default(false)
   valor          Decimal
-  incluyeEnvio   Boolean @default(false)
+  incluyeEnvio   Boolean    @default(false)
   montoCalculado Decimal
-  venta          Venta   @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  pagoVentaId    Int?       @unique
+  venta          Venta      @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  pagoVenta      PagoVenta? @relation(fields: [pagoVentaId], references: [id], onDelete: Cascade)
 
   @@index([ventaId])
 }

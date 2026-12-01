@@ -87,12 +87,14 @@ export default async function EditarVentaPage({
     consignados: consignadosPorProducto.get(p.id) ?? [],
   }));
 
-  const costosIniciales = venta.costos.map((c) => ({
-    concepto: c.concepto,
-    esPorcentaje: c.esPorcentaje,
-    valor: c.valor.toString(),
-    incluyeEnvio: c.incluyeEnvio,
-  }));
+  const costosIniciales = venta.costos
+    .filter((c) => c.pagoVentaId === null)
+    .map((c) => ({
+      concepto: c.concepto,
+      esPorcentaje: c.esPorcentaje,
+      valor: c.valor.toString(),
+      incluyeEnvio: c.incluyeEnvio,
+    }));
 
   const totalACobrar = calcularTotalACobrar(
     venta.detalles.map((d) => ({
