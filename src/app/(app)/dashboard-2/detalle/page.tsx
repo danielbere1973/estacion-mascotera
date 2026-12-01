@@ -40,6 +40,75 @@ function Acreditaciones({ pagos }: { pagos: PagoPendiente[] }) {
   );
 }
 
+// Orden de las columnas: ?orden=<columna>&dir=asc|desc. Por defecto, por fecha de la más vieja a la más nueva.
+const COLUMNAS_ORDEN = ["fecha", "concepto", "medio", "acreditacion", "importe"] as const;
+type ColumnaOrden = (typeof COLUMNAS_ORDEN)[number];
+type Dir = "asc" | "desc";
+
+// Valor de cada fila para ordenar. Acreditación: la primera fecha de sus pagos; sin fecha va al final.
+function valorOrden(f: Fila, col: ColumnaOrden): string | number | null {
+  switch (col) {
+    case "fecha":
+      return f.fecha.getTime();
+    case "concepto":
+      return f.titulo;
+    case "medio":
+      return f.medioPago || null;
+    case "acreditacion": {
+      const fechas = (f.pagos ?? []).flatMap((p) => (p.fechaAcreditacion ? [p.fechaAcreditacion.getTime()] : []));
+      return fechas.length ? Math.min(...fechas) : null;
+    }
+    case "importe":
+      return f.monto;
+  }
+}
+
+function ordenar(filas: Fila[], col: ColumnaOrden, dir: Dir): Fila[] {
+  const signo = dir === "asc" ? 1 : -1;
+  return [...filas].sort((a, b) => {
+    const va = valorOrden(a, col);
+    const vb = valorOrden(b, col);
+    // Los vacíos siempre al final, en los dos sentidos.
+    if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
+    const cmp =
+      typeof va === "number" && typeof vb === "number"
+        ? va - vb
+        : String(va).localeCompare(String(vb), "es", { numeric: true, sensitivity: "base" });
+    return cmp !== 0 ? cmp * signo : a.fecha.getTime() - b.fecha.getTime();
+  });
+}
+
+// Título de columna que ordena: un clic ordena de A a Z (o de menor a mayor), otro de Z a A.
+function Encabezado({
+  col,
+  label,
+  orden,
+  hrefOrden,
+  alDerecha,
+}: {
+  col: ColumnaOrden;
+  label: string;
+  orden: { col: ColumnaOrden; dir: Dir };
+  hrefOrden: (col: ColumnaOrden, dir: Dir) => string;
+  alDerecha?: boolean;
+}) {
+  const activa = orden.col === col;
+  const siguiente: Dir = activa && orden.dir === "asc" ? "desc" : "asc";
+  return (
+    <th className={`px-3 py-2 ${alDerecha ? "text-right" : ""}`}>
+      <Link
+        href={hrefOrden(col, siguiente)}
+        scroll={false}
+        title={siguiente === "asc" ? "Ordenar de A a Z" : "Ordenar de Z a A"}
+        className={`inline-flex items-center gap-1 hover:text-gray-800 ${activa ? "text-gray-800" : ""}`}
+      >
+        {label}
+        <span className={activa ? "" : "text-gray-300"}>{activa ? (orden.dir === "asc" ? "▲" : "▼") : "↕"}</span>
+      </Link>
+    </th>
+  );
+}
+
 const FILAS = [...FILAS_INGRESO, ...FILAS_EGRESO];
 const labelDe = (clave: ClaveFila) => FILAS.find((f) => f.clave === clave)!.label;
 const esClave = (c: string): c is ClaveFila => FILAS.some((f) => f.clave === c);
@@ -79,13 +148,25 @@ async function seccionesDe(
 export default async function DetalleDashboard2Page({
   searchParams,
 }: {
-  searchParams: Promise<{ concepto?: string; desde?: string; hasta?: string; proveedor?: string }>;
+  searchParams: Promise<{ concepto?: string; desde?: string; hasta?: string; proveedor?: string; orden?: string; dir?: string }>;
 }) {
   const params = await searchParams;
   const { desde, hasta, hastaExclusivo } = rangoDesdeParams(params);
   const proveedorId = params.proveedor && /^\d+$/.test(params.proveedor) ? Number(params.proveedor) : undefined;
   const resultado = await seccionesDe(params.concepto ?? "", { desde, hasta: hastaExclusivo }, proveedorId);
   const volver = `/dashboard-2?desde=${aIso(desde)}&hasta=${aIso(hasta)}`;
+  const orden = {
+    col: (COLUMNAS_ORDEN as readonly string[]).includes(params.orden ?? "") ? (params.orden as ColumnaOrden) : "fecha",
+    dir: (params.dir === "desc" ? "desc" : "asc") as Dir,
+  };
+  // Mismo detalle (concepto, fechas, proveedor) con otro orden.
+  const hrefOrden = (col: ColumnaOrden, dir: Dir) => {
+    const sp = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v && k !== "orden" && k !== "dir") sp.set(k, v);
+    sp.set("orden", col);
+    sp.set("dir", dir);
+    return `/dashboard-2/detalle?${sp}`;
+  };
 
   if (!resultado) {
     return (
@@ -113,7 +194,7 @@ export default async function DetalleDashboard2Page({
       </div>
 
       {resultado.secciones.map((s) => {
-        const filas = [...s.filas].sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
+        const filas = ordenar(s.filas, orden.col, orden.dir);
         const subtotal = filas.reduce((a, f) => a + f.monto, 0);
         const conMedioPago = s.filas.some((f) => f.medioPago !== undefined);
         const columnas = 3 + (conMedioPago ? 1 : 0) + (conAcreditacion ? 1 : 0);
@@ -129,11 +210,13 @@ export default async function DetalleDashboard2Page({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-                    <th className="px-3 py-2">Fecha</th>
-                    <th className="px-3 py-2">Concepto</th>
-                    {conMedioPago && <th className="px-3 py-2">Medio de pago</th>}
-                    {conAcreditacion && <th className="px-3 py-2">Fecha acreditación</th>}
-                    <th className="px-3 py-2 text-right">Importe</th>
+                    <Encabezado col="fecha" label="Fecha" orden={orden} hrefOrden={hrefOrden} />
+                    <Encabezado col="concepto" label="Concepto" orden={orden} hrefOrden={hrefOrden} />
+                    {conMedioPago && <Encabezado col="medio" label="Medio de pago" orden={orden} hrefOrden={hrefOrden} />}
+                    {conAcreditacion && (
+                      <Encabezado col="acreditacion" label="Fecha acreditación" orden={orden} hrefOrden={hrefOrden} />
+                    )}
+                    <Encabezado col="importe" label="Importe" orden={orden} hrefOrden={hrefOrden} alDerecha />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
