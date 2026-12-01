@@ -161,13 +161,23 @@ export function EditarTarjetaModal({
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium text-gray-700">Cliente</label>
                 {clienteId && (
-                  <button
-                    type="button"
-                    onClick={() => setClienteId("")}
-                    className="text-xs text-blue-600 hover:underline"
-                  >
-                    Quitar
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setClienteId("")}
+                      className="text-xs text-blue-600 hover:underline"
+                    >
+                      Quitar
+                    </button>
+                    <Link
+                      href={`/clientes/${clienteId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-blue-600 hover:underline"
+                    >
+                      Ir a cliente
+                    </Link>
+                  </div>
                 )}
               </div>
               <Combobox
