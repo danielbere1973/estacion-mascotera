@@ -103,6 +103,9 @@ export default async function EditarVentaPage({
     Number(venta.costoEnvio)
   );
 
+  // Comisión de la venta: suma de los costos de cobranza guardados.
+  const comisionTotal = venta.costos.reduce((acc, c) => acc + Number(c.montoCalculado), 0);
+
   const pagosPlain = venta.pagos.map((p) => ({
     id: p.id,
     monto: p.monto.toString(),
@@ -235,6 +238,7 @@ export default async function EditarVentaPage({
         ventaId={venta.id}
         pagos={pagosPlain}
         totalACobrar={totalACobrar}
+        comisionTotal={comisionTotal}
         usuarios={usuarios}
         mediosPago={mediosPago}
         agregarPagoVenta={agregarPagoVenta}

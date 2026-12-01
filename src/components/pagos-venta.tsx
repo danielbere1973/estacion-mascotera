@@ -28,6 +28,7 @@ export function PagosVenta({
   ventaId,
   pagos,
   totalACobrar,
+  comisionTotal,
   usuarios,
   mediosPago,
   agregarPagoVenta,
@@ -36,6 +37,8 @@ export function PagosVenta({
   ventaId: number;
   pagos: Pago[];
   totalACobrar: number;
+  /** Suma de los costos de cobranza de la venta. */
+  comisionTotal: number;
   usuarios: Usuario[];
   mediosPago: MedioPago[];
   agregarPagoVenta: (formData: FormData) => Promise<void>;
@@ -135,6 +138,7 @@ export function PagosVenta({
       <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-gray-500">
         <span>
           Pagado: {fmt(totalPagado)} de {fmt(totalACobrar)}
+          {comisionTotal > 0 && <> · Comisión: {fmt(comisionTotal)}</>}
         </span>
         {saldoPendiente > 0 && <span>Saldo: {fmt(saldoPendiente)}</span>}
       </div>
@@ -175,6 +179,16 @@ export function PagosVenta({
                     onChange={(e) => setMontoForm(Number(e.target.value))}
                     className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs"
                   />
+                </div>
+                <div className="space-y-0.5">
+                  <label className="text-[10px] font-medium text-gray-500">Comisión (costos de cobranza)</label>
+                  <p className="rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-800">{fmt(comisionTotal)}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <label className="text-[10px] font-medium text-gray-500">Neto a recibir</label>
+                  <p className="rounded-md bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-800">
+                    {fmt(Math.max(montoForm - comisionTotal, 0))}
+                  </p>
                 </div>
                 <div className="space-y-0.5">
                   <label className="text-[10px] font-medium text-gray-500">Medio de pago</label>
