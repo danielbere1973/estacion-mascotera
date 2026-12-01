@@ -31,8 +31,9 @@ gastos, reportes, logística y marketing). Lo usan los socios (Daniel y Pablo). 
   (Pablo es colaborador con permiso de escritura), rama principal `master`. **El repo es público.**
 - En el historial se ve que se trabaja con ramas `feature/<algo>` mergeadas por PR. No pushear a `master`
   ni crear ramas/PRs sin preguntarle antes a Pablo cómo lo coordinan con Daniel (ramas, PRs, quién deploya).
-- Deploy en Vercel: el proyecto que vale es `estacion-mascotera` de la cuenta de Daniel (`danielbere1973s-projects`),
-  compartido con Pablo. El proyecto `estacionmascotera` del equipo `estacionmascotera` sobra y hay que sacarlo.
+- Deploy en Vercel: el proyecto que vale es `estacionmascotera` (equipo `estacionmascotera`), compartido entre
+  Daniel y Pablo. El proyecto `estacion-mascotera` de la cuenta personal de Daniel (`danielbere1973s-projects`)
+  no se usa: si su check falla en un PR ("Account is blocked"), se puede ignorar.
   URL pública según `.env.example`: `https://sistema-em.vercel.app`.
 
 ## Desarrollo local (Windows)
