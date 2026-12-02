@@ -138,7 +138,13 @@ export function PagosVenta({
       <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-gray-500">
         <span>
           Pagado: {fmt(totalPagado)} de {fmt(totalACobrar)}
-          {comisionTotal > 0 && <> · Comisión: {fmt(comisionTotal)}</>}
+          {comisionTotal > 0 && (
+            <>
+              {" "}− Comisión: {fmt(comisionTotal)} ={" "}
+              {/* Lo que queda de la venta después de los costos de cobranza. */}
+              <span className="font-semibold text-gray-700">Total a percibir: {fmt(totalACobrar - comisionTotal)}</span>
+            </>
+          )}
         </span>
         {saldoPendiente > 0 && <span>Saldo: {fmt(saldoPendiente)}</span>}
       </div>
