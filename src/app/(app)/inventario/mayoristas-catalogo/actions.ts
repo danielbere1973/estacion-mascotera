@@ -36,7 +36,7 @@ export async function confirmarCarritoMayorista(datos: {
     const medioPago = datos.medioPago?.trim();
     if (!clienteId) return { ok: false, error: "Elegí un cliente." };
     if (!(MEDIOS_PAGO_MAYORISTA as readonly string[]).includes(medioPago)) {
-      return { ok: false, error: "Elegí un medio de pago: Efectivo, Transferencia o Link de Pago." };
+      return { ok: false, error: "Elegí un medio de pago: Efectivo, Transferencia u Open Pay." };
     }
     const comoNosConociste = datos.comoNosConociste?.trim();
     if (!(COMO_NOS_CONOCISTE as readonly string[]).includes(comoNosConociste)) {

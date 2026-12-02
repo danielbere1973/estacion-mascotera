@@ -18,7 +18,7 @@ async function main() {
     "Transferencia",
     "Mercado Pago",
     "Pagos Nube",
-    "Link de Pago",
+    "Open Pay",
     "Cheque",
     "Depósito Bancario",
     "Pago Fácil",
