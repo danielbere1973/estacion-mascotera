@@ -10,7 +10,9 @@ export type RegistroPendiente = {
   medioPago: string;
   fechaAcreditacion: string | null;
   sinPago: boolean;
-  monto: number;
+  bruto: number;
+  comision: number; // costos de cobranza que le tocan
+  monto: number; // neto: bruto − comisión
   href?: string; // link a la venta
 };
 
@@ -77,7 +79,7 @@ export function registrosPendientes(
     cliente?: string;
     fecha: Date;
     href?: string;
-    partes?: { medioPago: string; fechaAcreditacion: Date | null; sinPago: boolean; monto: number }[];
+    partes?: { medioPago: string; fechaAcreditacion: Date | null; sinPago: boolean; bruto: number; comision: number; monto: number }[];
   }[]
 ): RegistroPendiente[] {
   return ventas.flatMap((v) =>
@@ -88,6 +90,8 @@ export function registrosPendientes(
       medioPago: p.medioPago,
       fechaAcreditacion: p.fechaAcreditacion ? aDia(p.fechaAcreditacion) : null,
       sinPago: p.sinPago,
+      bruto: p.bruto,
+      comision: p.comision,
       monto: p.monto,
       href: v.href,
     }))

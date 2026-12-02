@@ -235,15 +235,26 @@ export async function getAniosCashflow(): Promise<number[]> {
   return Array.from({ length: actual - desde + 1 }, (_, i) => actual - i);
 }
 
-// Ventas del período con saldo sin cobrar: total − pagos ya acreditados.
+// Ventas del período con saldo sin cobrar: total − pagos ya acreditados, neto de costos de cobranza.
 // Un pago cuenta como cobrado solo si tiene fecha de acreditación y esa fecha es hoy o anterior
 // (día de Argentina). Los pagos sin fecha de acreditación o con fecha futura siguen pendientes.
+// Costos de cobranza: el que está vinculado a un pago se descuenta de ese pago; los cargados a mano
+// en la venta se reparten en proporción al importe (sobre el total de la venta), así a lo pendiente
+// le toca solo la parte que le corresponde si la venta ya se cobró en parte.
 export type PagoPendiente = { monto: number; fechaAcreditacion: Date | null; acreditado: boolean };
 // Lo pendiente de una venta, partido por medio de pago y fecha de acreditación (para el resumen del
 // detalle de Dashboard 2). Suman exactamente el pendiente de la venta:
 // - cada pago registrado que todavía no se acreditó (fecha futura o sin fecha), con su medio;
 // - lo que falta registrar (total − pagos registrados), con el medio cargado en la venta y sinPago.
-export type PartePendiente = { medioPago: string; fechaAcreditacion: Date | null; sinPago: boolean; monto: number };
+// monto = bruto − comisión (los costos de cobranza que le tocan).
+export type PartePendiente = {
+  medioPago: string;
+  fechaAcreditacion: Date | null;
+  sinPago: boolean;
+  bruto: number;
+  comision: number;
+  monto: number;
+};
 export type VentaPendiente = Omit<Movimiento, "clave"> & {
   interna: boolean;
   cliente: string;
@@ -266,7 +277,8 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
       cliente: { select: { nombre: true, apellido: true } },
       detalles: { select: { cantidad: true, precioVentaUnitario: true, descuentoPorcentaje: true } },
       medioPago: true,
-      pagos: { select: { monto: true, fechaAcreditacion: true, medioPago: true }, orderBy: { fechaPago: "asc" } },
+      pagos: { select: { id: true, monto: true, fechaAcreditacion: true, medioPago: true }, orderBy: { fechaPago: "asc" } },
+      costos: { select: { montoCalculado: true, pagoVentaId: true } },
     },
   });
   const hoy = diaArgentina.format(new Date());
@@ -279,11 +291,25 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
     const sinAcreditar = registrado - pagado;
     const pendiente = total - pagado;
     if (pendiente <= 0.01) return [];
+    const costosManuales = v.costos.filter((c) => c.pagoVentaId === null).reduce((acc, c) => acc + Number(c.montoCalculado), 0);
+    const parte = (medioPago: string, fechaAcreditacion: Date | null, sinPago: boolean, bruto: number, vinculado: number) => {
+      const comision = vinculado + (total > 0 ? (costosManuales * bruto) / total : 0);
+      return { medioPago, fechaAcreditacion, sinPago, bruto, comision, monto: bruto - comision };
+    };
     const partes: PartePendiente[] = v.pagos
       .filter((p) => !estaAcreditado(p.fechaAcreditacion, hoy))
-      .map((p) => ({ medioPago: p.medioPago, fechaAcreditacion: p.fechaAcreditacion, sinPago: false, monto: Number(p.monto) }));
+      .map((p) =>
+        parte(
+          p.medioPago,
+          p.fechaAcreditacion,
+          false,
+          Number(p.monto),
+          v.costos.filter((c) => c.pagoVentaId === p.id).reduce((acc, c) => acc + Number(c.montoCalculado), 0)
+        )
+      );
     const sinRegistrar = total - registrado;
-    if (sinRegistrar > 0.01) partes.push({ medioPago: v.medioPago, fechaAcreditacion: null, sinPago: true, monto: sinRegistrar });
+    if (sinRegistrar > 0.01) partes.push(parte(v.medioPago, null, true, sinRegistrar, 0));
+    const comisionPendiente = partes.reduce((acc, p) => acc + p.comision, 0);
     return [
       {
         interna: v.esVentaInterna,
@@ -295,11 +321,12 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
           acreditado: estaAcreditado(p.fechaAcreditacion, hoy),
         })),
         fecha: v.fechaVenta,
-        monto: pendiente,
+        monto: pendiente - comisionPendiente,
         titulo: `Venta #${v.id} · ${nombreCliente(v.cliente)}`,
         detalle:
           `Total $${pesos(total)} · acreditado $${pesos(pagado)}` +
-          (sinAcreditar > 0.01 ? ` · registrado sin acreditar $${pesos(sinAcreditar)}` : ""),
+          (sinAcreditar > 0.01 ? ` · registrado sin acreditar $${pesos(sinAcreditar)}` : "") +
+          (comisionPendiente > 0.01 ? ` · costos de cobranza −$${pesos(comisionPendiente)}` : ""),
         href: `/ventas/${v.id}/editar`,
         medioPago: medioPagoVenta(v),
       },
