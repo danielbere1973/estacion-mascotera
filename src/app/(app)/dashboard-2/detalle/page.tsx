@@ -11,6 +11,7 @@ import {
 } from "@/lib/cashflow";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { aIso, rangoDesdeParams } from "../fechas";
+import { TablaDinamica, type RegistroPendiente } from "./tabla-dinamica";
 
 // pagos: solo en las ventas pendientes de cobro, para mostrar la fecha de acreditación de cada pago.
 // medioPago: solo en las ventas.
@@ -24,6 +25,7 @@ type Fila = {
   medioPago?: string;
   pagos?: PagoPendiente[];
   partes?: PartePendiente[];
+  cliente?: string;
 };
 type Seccion = { titulo: string; filas: Fila[] };
 
@@ -188,6 +190,22 @@ function ResumenPendientes({ partes }: { partes: PartePendiente[] }) {
   );
 }
 
+// Registros para la tabla dinámica: una línea por cada parte de lo pendiente de cada venta.
+const aDia = (d: Date) => d.toISOString().slice(0, 10);
+function registrosPendientes(filas: Fila[]): RegistroPendiente[] {
+  return filas.flatMap((f) =>
+    (f.partes ?? []).map((p) => ({
+      venta: f.titulo,
+      cliente: f.cliente ?? "",
+      fechaVenta: aDia(f.fecha),
+      medioPago: p.medioPago,
+      fechaAcreditacion: p.fechaAcreditacion ? aDia(p.fechaAcreditacion) : null,
+      sinPago: p.sinPago,
+      monto: p.monto,
+    }))
+  );
+}
+
 const FILAS = [...FILAS_INGRESO, ...FILAS_EGRESO];
 const labelDe = (clave: ClaveFila) => FILAS.find((f) => f.clave === clave)!.label;
 const esClave = (c: string): c is ClaveFila => FILAS.some((f) => f.clave === c);
@@ -339,7 +357,12 @@ export default async function DetalleDashboard2Page({
                 )}
               </table>
             </div>
-            {s.filas.some((f) => f.partes) && <ResumenPendientes partes={s.filas.flatMap((f) => f.partes ?? [])} />}
+            {s.filas.some((f) => f.partes) && (
+              <>
+                <ResumenPendientes partes={s.filas.flatMap((f) => f.partes ?? [])} />
+                <TablaDinamica registros={registrosPendientes(s.filas)} />
+              </>
+            )}
           </section>
         );
       })}

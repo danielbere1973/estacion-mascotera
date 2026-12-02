@@ -244,7 +244,12 @@ export type PagoPendiente = { monto: number; fechaAcreditacion: Date | null; acr
 // - cada pago registrado que todavía no se acreditó (fecha futura o sin fecha), con su medio;
 // - lo que falta registrar (total − pagos registrados), con el medio cargado en la venta y sinPago.
 export type PartePendiente = { medioPago: string; fechaAcreditacion: Date | null; sinPago: boolean; monto: number };
-export type VentaPendiente = Omit<Movimiento, "clave"> & { interna: boolean; pagos: PagoPendiente[]; partes: PartePendiente[] };
+export type VentaPendiente = Omit<Movimiento, "clave"> & {
+  interna: boolean;
+  cliente: string;
+  pagos: PagoPendiente[];
+  partes: PartePendiente[];
+};
 
 const diaArgentina = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 // fechaAcreditacion se guarda como fecha sola (medianoche UTC), así que se compara el día tal cual.
@@ -282,6 +287,7 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
     return [
       {
         interna: v.esVentaInterna,
+        cliente: nombreCliente(v.cliente),
         partes,
         pagos: v.pagos.map((p) => ({
           monto: Number(p.monto),
