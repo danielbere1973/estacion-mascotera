@@ -2,74 +2,20 @@
 
 import { useMemo, useState } from "react";
 import { formatCurrency } from "@/lib/format";
-
-// Un pedacito de lo pendiente de cobro de una venta (mismo desglose que el resumen fijo).
-// Las fechas vienen como "AAAA-MM-DD" (o null) para poder pasarlas del servidor.
-export type RegistroPendiente = {
-  venta: string;
-  cliente: string;
-  fechaVenta: string;
-  medioPago: string;
-  fechaAcreditacion: string | null;
-  sinPago: boolean;
-  monto: number;
-};
-
-// Valor de un campo para agrupar: clave para ordenar y texto para mostrar. Las claves con prefijo
-// "~" (sin fecha / sin pago) quedan al final al ordenar.
-type Valor = { clave: string; label: string };
-
-const ddmmaa = (iso: string) => iso.split("-").reverse().join("/");
-const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-const mesLabel = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
-
-const sinFechaAcred = (r: RegistroPendiente): Valor =>
-  r.sinPago ? { clave: "~2", label: "Sin pago registrado" } : { clave: "~1", label: "Sin fecha de acreditación" };
-
-const CAMPOS = {
-  medio: { label: "Medio de pago", valor: (r: RegistroPendiente): Valor => ({ clave: r.medioPago || "Sin medio", label: r.medioPago || "Sin medio" }) },
-  acreditacion: {
-    label: "Fecha de acreditación",
-    valor: (r: RegistroPendiente): Valor =>
-      r.fechaAcreditacion && !r.sinPago ? { clave: r.fechaAcreditacion, label: ddmmaa(r.fechaAcreditacion) } : sinFechaAcred(r),
-  },
-  mesAcreditacion: {
-    label: "Mes de acreditación",
-    valor: (r: RegistroPendiente): Valor =>
-      r.fechaAcreditacion && !r.sinPago ? { clave: r.fechaAcreditacion.slice(0, 7), label: mesLabel(r.fechaAcreditacion) } : sinFechaAcred(r),
-  },
-  estado: {
-    label: "Estado",
-    valor: (r: RegistroPendiente): Valor =>
-      r.sinPago
-        ? { clave: "3", label: "Sin pago registrado" }
-        : r.fechaAcreditacion
-          ? { clave: "1", label: "A acreditar" }
-          : { clave: "2", label: "Sin fecha de acreditación" },
-  },
-  cliente: { label: "Cliente", valor: (r: RegistroPendiente): Valor => ({ clave: r.cliente, label: r.cliente }) },
-  venta: { label: "Venta", valor: (r: RegistroPendiente): Valor => ({ clave: r.venta, label: r.venta }) },
-  fechaVenta: { label: "Fecha de venta", valor: (r: RegistroPendiente): Valor => ({ clave: r.fechaVenta, label: ddmmaa(r.fechaVenta) }) },
-  mesVenta: { label: "Mes de venta", valor: (r: RegistroPendiente): Valor => ({ clave: r.fechaVenta.slice(0, 7), label: mesLabel(r.fechaVenta) }) },
-} as const;
-
-type Campo = keyof typeof CAMPOS;
-const NINGUNO = "";
-type Medida = "importe" | "cantidad";
-
-function valoresOrdenados(registros: RegistroPendiente[], campo: Campo | typeof NINGUNO): Valor[] {
-  if (!campo) return [{ clave: "", label: "Total" }];
-  const porClave = new Map<string, Valor>();
-  for (const r of registros) {
-    const v = CAMPOS[campo].valor(r);
-    porClave.set(v.clave, v);
-  }
-  return [...porClave.values()].sort((a, b) => a.clave.localeCompare(b.clave, "es", { numeric: true, sensitivity: "base" }));
-}
+import {
+  CAMPOS,
+  NINGUNO,
+  valoresOrdenados,
+  type Campo,
+  type Medida,
+  type RegistroPendiente,
+} from "./pivot";
 
 const selectClase = "rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm";
 
-export function TablaDinamica({ registros }: { registros: RegistroPendiente[] }) {
+// hrefBase: concepto y fechas del detalle ("concepto=...&desde=...&hasta=..."), para armar el link
+// a la composición de cada valor.
+export function TablaDinamica({ registros, hrefBase }: { registros: RegistroPendiente[]; hrefBase: string }) {
   const [filas, setFilas] = useState<Campo>("cliente");
   const [columnas, setColumnas] = useState<Campo | typeof NINGUNO>("medio");
   const [medida, setMedida] = useState<Medida>("importe");
@@ -108,8 +54,33 @@ export function TablaDinamica({ registros }: { registros: RegistroPendiente[] })
     };
   }, [registros, filas, columnas, medida]);
 
-  const mostrar = (n: number) =>
-    Math.abs(n) < 0.005 ? <span className="text-gray-300">—</span> : medida === "importe" ? formatCurrency(n) : n;
+  // Cada valor abre en otra pestaña las partes que lo componen (null = sin filtrar por ese eje).
+  const hrefComposicion = (vf: string | null, vc: string | null) => {
+    const sp = new URLSearchParams(hrefBase);
+    if (vf !== null) {
+      sp.set("fila", filas);
+      sp.set("vf", vf);
+    }
+    if (vc !== null && columnas) {
+      sp.set("col", columnas);
+      sp.set("vc", vc);
+    }
+    return `/dashboard-2/detalle/composicion?${sp}`;
+  };
+  const mostrar = (n: number, vf: string | null, vc: string | null) =>
+    Math.abs(n) < 0.005 ? (
+      <span className="text-gray-300">—</span>
+    ) : (
+      <a
+        href={hrefComposicion(vf, vc)}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Ver cómo se compone"
+        className="text-blue-700 hover:underline"
+      >
+        {medida === "importe" ? formatCurrency(n) : n}
+      </a>
+    );
   const conColumnas = columnas !== NINGUNO;
 
   return (
@@ -189,11 +160,11 @@ export function TablaDinamica({ registros }: { registros: RegistroPendiente[] })
                   {conColumnas &&
                     valoresColumna.map((c) => (
                       <td key={c.clave} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-900">
-                        {mostrar(celda(f.clave, c.clave))}
+                        {mostrar(celda(f.clave, c.clave), f.clave, c.clave)}
                       </td>
                     ))}
                   <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-gray-900">
-                    {mostrar(totalFila(f.clave))}
+                    {mostrar(totalFila(f.clave), f.clave, null)}
                   </td>
                 </tr>
               ))}
@@ -204,10 +175,10 @@ export function TablaDinamica({ registros }: { registros: RegistroPendiente[] })
                 {conColumnas &&
                   valoresColumna.map((c) => (
                     <td key={c.clave} className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                      {mostrar(totalColumna(c.clave))}
+                      {mostrar(totalColumna(c.clave), null, c.clave)}
                     </td>
                   ))}
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{mostrar(totalGeneral)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{mostrar(totalGeneral, null, null)}</td>
               </tr>
             </tfoot>
           </table>
