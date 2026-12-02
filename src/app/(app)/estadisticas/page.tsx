@@ -1,8 +1,10 @@
 import { Suspense } from "react";
-import { requireAuth } from "@/lib/permissions";
+import { getSerieMensual } from "@/lib/cashflow";
+import { perfilAcceso, requireAuth } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { calcularRango } from "@/lib/reporte-utils";
 import { FiltroPeriodo } from "./filtro-periodo";
+import { GraficoMensual } from "./grafico-mensual";
 import { ProductosMasVendidos, ClientesMasCompras, GastosPorCategoria, type ProductoRanking } from "./rankings";
 
 function rangoEstadisticas(periodo: string | undefined, desde: string | undefined, hasta: string | undefined) {
@@ -23,7 +25,10 @@ export default async function EstadisticasPage({
   const rangoVenta = fechaDesde ? { fechaVenta: { gte: fechaDesde, lte: fechaHasta } } : {};
   const rangoGasto = fechaDesde ? { fechaGasto: { gte: fechaDesde, lte: fechaHasta } } : {};
 
-  const [ventas, gastos] = await Promise.all([
+  // El gráfico mensual muestra rentabilidad: solo para administradores, como Dashboard 2.
+  const esAdmin = (await perfilAcceso()).esAdmin;
+
+  const [ventas, gastos, serieMensual] = await Promise.all([
     prisma.venta.findMany({
       where: { ...rangoVenta, esVentaInterna: false },
       select: {
@@ -45,6 +50,7 @@ export default async function EstadisticasPage({
       _sum: { monto: true },
       _count: { _all: true },
     }),
+    esAdmin ? getSerieMensual() : Promise.resolve([]),
   ]);
 
   const productoMap = new Map<number, ProductoRanking>();
@@ -108,6 +114,18 @@ export default async function EstadisticasPage({
         <h2 className="text-base font-semibold text-gray-800">Gastos por categoría</h2>
         <GastosPorCategoria categorias={categorias} />
       </section>
+
+      {/* ===== EVOLUCIÓN MENSUAL (solo administradores) ===== */}
+      {esAdmin && (
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold text-gray-800">Evolución mensual</h2>
+          <p className="text-xs text-gray-500">
+            Mismos criterios que Dashboard 2. Los pendientes son lo que hoy falta cobrar o pagar de las ventas y compras
+            de cada mes. Este gráfico no usa el período de arriba: tiene su propio rango.
+          </p>
+          <GraficoMensual serie={serieMensual} />
+        </section>
+      )}
     </div>
   );
 }

@@ -395,3 +395,58 @@ export async function getEgresosPendientes(periodo: Periodo): Promise<{
     porProveedor: [...porProveedor.values()].sort((a, b) => b.monto - a.monto),
   };
 }
+
+// Serie mensual para el gráfico de Estadísticas, desde el primer movimiento hasta el mes actual (UTC,
+// igual que el Cashflow). Mismos criterios que Dashboard 2:
+// - ingresos / egresos: filas de ingreso y de egreso del cashflow; rentabilidad = ingresos − egresos.
+// - pendientesCobro: lo que hoy falta cobrar (neto de costos de cobranza) de las ventas de ese mes,
+//   incluidas las internas, igual que la tarjeta "Ingresos pendientes de cobro".
+// - pendientesPago: compras de mercadería de ese mes sin marcar como pagadas.
+export type MesSerie = {
+  mes: string; // AAAA-MM
+  ingresos: number;
+  egresos: number;
+  rentabilidad: number;
+  pendientesCobro: number;
+  pendientesPago: number;
+};
+
+export async function getSerieMensual(): Promise<MesSerie[]> {
+  const [movimientos, ventasPendientes, comprasImpagas] = await Promise.all([
+    getMovimientos({}),
+    getVentasPendientesCobro({}),
+    getComprasImpagas({}),
+  ]);
+  const claveMes = (d: Date) => d.toISOString().slice(0, 7);
+  const esIngreso = new Set<string>(FILAS_INGRESO.map((f) => f.clave));
+
+  const fechas = [...movimientos, ...ventasPendientes, ...comprasImpagas].map((m) => m.fecha.getTime());
+  if (fechas.length === 0) return [];
+  const ahora = new Date();
+  const primero = new Date(Math.min(...fechas));
+  const meses: string[] = [];
+  const ultimo = claveMes(ahora);
+  for (let d = new Date(Date.UTC(primero.getUTCFullYear(), primero.getUTCMonth(), 1)); claveMes(d) <= ultimo; d.setUTCMonth(d.getUTCMonth() + 1)) {
+    meses.push(claveMes(d));
+  }
+
+  const serie = new Map<string, MesSerie>(
+    meses.map((mes) => [mes, { mes, ingresos: 0, egresos: 0, rentabilidad: 0, pendientesCobro: 0, pendientesPago: 0 }])
+  );
+  for (const m of movimientos) {
+    const fila = serie.get(claveMes(m.fecha));
+    if (!fila) continue;
+    if (esIngreso.has(m.clave)) fila.ingresos += m.monto;
+    else fila.egresos += m.monto;
+  }
+  for (const v of ventasPendientes) {
+    const fila = serie.get(claveMes(v.fecha));
+    if (fila) fila.pendientesCobro += v.monto;
+  }
+  for (const c of comprasImpagas) {
+    const fila = serie.get(claveMes(c.fecha));
+    if (fila) fila.pendientesPago += c.monto;
+  }
+  for (const fila of serie.values()) fila.rentabilidad = fila.ingresos - fila.egresos;
+  return [...serie.values()];
+}
