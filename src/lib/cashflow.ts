@@ -239,7 +239,12 @@ export async function getAniosCashflow(): Promise<number[]> {
 // Un pago cuenta como cobrado solo si tiene fecha de acreditación y esa fecha es hoy o anterior
 // (día de Argentina). Los pagos sin fecha de acreditación o con fecha futura siguen pendientes.
 export type PagoPendiente = { monto: number; fechaAcreditacion: Date | null; acreditado: boolean };
-export type VentaPendiente = Omit<Movimiento, "clave"> & { interna: boolean; pagos: PagoPendiente[] };
+// Lo pendiente de una venta, partido por medio de pago y fecha de acreditación (para el resumen del
+// detalle de Dashboard 2). Suman exactamente el pendiente de la venta:
+// - cada pago registrado que todavía no se acreditó (fecha futura o sin fecha), con su medio;
+// - lo que falta registrar (total − pagos registrados), con el medio cargado en la venta y sinPago.
+export type PartePendiente = { medioPago: string; fechaAcreditacion: Date | null; sinPago: boolean; monto: number };
+export type VentaPendiente = Omit<Movimiento, "clave"> & { interna: boolean; pagos: PagoPendiente[]; partes: PartePendiente[] };
 
 const diaArgentina = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 // fechaAcreditacion se guarda como fecha sola (medianoche UTC), así que se compara el día tal cual.
@@ -269,9 +274,15 @@ export async function getVentasPendientesCobro(periodo: Periodo): Promise<VentaP
     const sinAcreditar = registrado - pagado;
     const pendiente = total - pagado;
     if (pendiente <= 0.01) return [];
+    const partes: PartePendiente[] = v.pagos
+      .filter((p) => !estaAcreditado(p.fechaAcreditacion, hoy))
+      .map((p) => ({ medioPago: p.medioPago, fechaAcreditacion: p.fechaAcreditacion, sinPago: false, monto: Number(p.monto) }));
+    const sinRegistrar = total - registrado;
+    if (sinRegistrar > 0.01) partes.push({ medioPago: v.medioPago, fechaAcreditacion: null, sinPago: true, monto: sinRegistrar });
     return [
       {
         interna: v.esVentaInterna,
+        partes,
         pagos: v.pagos.map((p) => ({
           monto: Number(p.monto),
           fechaAcreditacion: p.fechaAcreditacion,
