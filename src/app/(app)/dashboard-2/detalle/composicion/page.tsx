@@ -36,6 +36,8 @@ export default async function ComposicionPage({
     return `${CAMPOS[f.campo].label}: ${label}`;
   });
   const total = registros.reduce((a, r) => a + r.monto, 0);
+  const totalBruto = registros.reduce((a, r) => a + r.bruto, 0);
+  const totalComision = registros.reduce((a, r) => a + r.comision, 0);
   const cantidadVentas = new Set(registros.map((r) => r.venta)).size;
   const estado = (r: RegistroPendiente) =>
     r.sinPago ? "Sin pago registrado" : r.fechaAcreditacion ? `A acreditar el ${ddmmaa(r.fechaAcreditacion)}` : "Sin fecha de acreditación";
@@ -69,7 +71,9 @@ export default async function ComposicionPage({
                 <th className="px-3 py-2">Fecha venta</th>
                 <th className="px-3 py-2">Medio de pago</th>
                 <th className="px-3 py-2">Acreditación</th>
-                <th className="px-3 py-2 text-right">Importe</th>
+                <th className="px-3 py-2 text-right">Bruto</th>
+                <th className="px-3 py-2 text-right">Costos de cobranza</th>
+                <th className="px-3 py-2 text-right">Neto</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -87,12 +91,16 @@ export default async function ComposicionPage({
                   <td className={`whitespace-nowrap px-3 py-2 ${r.sinPago || !r.fechaAcreditacion ? "font-medium text-amber-600" : "text-gray-700"}`}>
                     {estado(r)}
                   </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-500">{formatCurrency(r.bruto)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-500">
+                    {r.comision > 0.005 ? `−${formatCurrency(r.comision)}` : "—"}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-900">{formatCurrency(r.monto)}</td>
                 </tr>
               ))}
               {registros.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-3 py-6 text-center text-sm text-gray-400">No hay pendientes para ese valor.</td>
+                  <td colSpan={7} className="px-3 py-6 text-center text-sm text-gray-400">No hay pendientes para ese valor.</td>
                 </tr>
               )}
             </tbody>
@@ -100,7 +108,11 @@ export default async function ComposicionPage({
               <tfoot>
                 <tr className="border-t border-gray-200 bg-gray-50 font-semibold">
                   <td className="px-3 py-2" colSpan={4}>Total</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(total)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatCurrency(totalBruto)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                    {totalComision > 0.005 ? `−${formatCurrency(totalComision)}` : "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatCurrency(total)}</td>
                 </tr>
               </tfoot>
             )}
