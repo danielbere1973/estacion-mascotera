@@ -46,7 +46,8 @@ export async function traerClientesConRecorridos() {
   });
 }
 
-// Cada viaje se calcula con el costo por km del auto de quien manejó (vigente hoy).
+// Cada viaje se calcula con el costo por km que tenía el auto de quien manejó cuando se hizo el viaje.
+// Si el viaje todavía no tiene costo fijo (no había costo cargado), se usa el del auto hoy.
 export async function traerRecorridos(filtro: FiltroRecorridos): Promise<Recorrido[]> {
   const where: Prisma.SeguimientoUbicacionWhereInput = {};
   if (filtro.desde || filtro.hasta) {
@@ -69,6 +70,7 @@ export async function traerRecorridos(filtro: FiltroRecorridos): Promise<Recorri
       venceAt: true,
       finalizadoAt: true,
       kmRecorridos: true,
+      costoPorKm: true,
       ventaId: true,
       usuarioId: true,
       cliente: { select: { nombre: true, apellido: true } },
@@ -85,7 +87,8 @@ export async function traerRecorridos(filtro: FiltroRecorridos): Promise<Recorri
     const fin =
       s.finalizadoAt ??
       (estado === "VENCIDO" ? new Date(Math.min((s.ubicacionAt ?? s.venceAt).getTime(), s.venceAt.getTime())) : ahora);
-    const costoPorKm = s.usuario.vehiculo ? Number(s.usuario.vehiculo.costoPorKm) : 0;
+    const costoPorKm =
+      s.costoPorKm != null ? Number(s.costoPorKm) : s.usuario.vehiculo ? Number(s.usuario.vehiculo.costoPorKm) : 0;
     return {
       id: s.id,
       inicio: s.createdAt,
