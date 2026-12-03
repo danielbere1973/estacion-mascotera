@@ -791,6 +791,9 @@ model SeguimientoUbicacion {
   kmLatitud    Float?
   kmLongitud   Float?
   kmAt         DateTime?
+  // Costo por km del auto de quien manejó al momento del viaje (Logística > Costos/KM), para que un cambio
+  // posterior (ej. suba del combustible) no recalcule los viajes viejos. Null = todavía no tenía costo cargado.
+  costoPorKm   Decimal?
   // Venta que se está entregando (se elige al compartir la ubicación).
   ventaId      Int?
   cliente      Cliente   @relation(fields: [clienteId], references: [id], onDelete: Cascade)

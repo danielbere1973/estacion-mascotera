@@ -69,7 +69,8 @@ export default async function CostosKmPage({
         <div>
           <p className="text-sm font-medium text-gray-700">Costo por km de cada auto</p>
           <p className="text-xs text-gray-500">
-            Los viajes de cada uno se calculan con el costo por km de su auto (combustible, desgaste, etc.).
+            Los viajes de cada uno se calculan con el costo por km de su auto (combustible, desgaste, etc.). Cada viaje
+            guarda el valor del momento: si lo cambiás, se aplica a los viajes nuevos.
           </p>
         </div>
         {conductores.length === 0 && (

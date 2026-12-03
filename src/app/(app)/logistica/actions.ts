@@ -38,6 +38,10 @@ export async function iniciarSeguimiento(clienteId: number, posicion: Posicion, 
   });
   if (!cliente) throw new Error("Cliente no encontrado.");
 
+  // El costo por km del auto queda fijo en el viaje (si cambia después, no recalcula los viajes viejos).
+  const vehiculo = await prisma.vehiculoUsuario.findUnique({ where: { usuarioId }, select: { costoPorKm: true } });
+  const costoPorKm = vehiculo && Number(vehiculo.costoPorKm) > 0 ? vehiculo.costoPorKm : null;
+
   const ahora = new Date();
   const [, seguimiento] = await prisma.$transaction([
     prisma.seguimientoUbicacion.updateMany({
@@ -50,6 +54,7 @@ export async function iniciarSeguimiento(clienteId: number, posicion: Posicion, 
         clienteId,
         usuarioId,
         ventaId: venta?.id ?? null,
+        costoPorKm,
         latitud: posicion.latitud,
         longitud: posicion.longitud,
         precision: posicion.precision,
