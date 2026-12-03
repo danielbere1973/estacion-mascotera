@@ -40,6 +40,7 @@ export function EditorCompraForm({
     numeroFactura: string | null;
     pagado: boolean;
     pagadoPorId: number | null;
+    fechaPago: string; // YYYY-MM-DD o "" si no tiene
   };
   proveedores: Proveedor[];
   usuarios: Usuario[];
@@ -157,13 +158,12 @@ export function EditorCompraForm({
             className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm" />
         </div>
 
-        <div className="flex flex-col gap-2 justify-end">
-          <PagadoField
-            usuarios={usuarios}
-            defaultPagado={compra.pagado}
-            defaultPagadoPorId={compra.pagadoPorId ? String(compra.pagadoPorId) : ""}
-          />
-        </div>
+        <PagadoField
+          usuarios={usuarios}
+          defaultPagado={compra.pagado}
+          defaultPagadoPorId={compra.pagadoPorId ? String(compra.pagadoPorId) : ""}
+          defaultFechaPago={compra.fechaPago}
+        />
       </div>
 
       <button type="submit"

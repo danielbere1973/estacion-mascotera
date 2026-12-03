@@ -64,6 +64,7 @@ export default async function EditarCompraPage({
           numeroFactura: compra.numeroFactura,
           pagado: compra.pagado,
           pagadoPorId: compra.pagadoPorId,
+          fechaPago: compra.fechaPago ? compra.fechaPago.toISOString().slice(0, 10) : "",
         }}
         proveedores={proveedores}
         usuarios={usuarios}

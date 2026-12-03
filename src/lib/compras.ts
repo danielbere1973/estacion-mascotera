@@ -15,6 +15,7 @@ export type CrearCompraInput = {
   numeroFactura?: string | null;
   pagado?: boolean;
   pagadoPorId?: number | null;
+  fechaPago?: Date | null;
   fechaCompra?: Date;
 };
 
@@ -44,6 +45,7 @@ async function ejecutarCrearCompra(tx: Prisma.TransactionClient, input: CrearCom
       numeroFactura: input.numeroFactura ?? null,
       pagado: input.pagado ?? false,
       pagadoPorId: input.pagadoPorId ?? null,
+      fechaPago: input.fechaPago ?? null,
       fechaCompra: input.fechaCompra ?? new Date(),
       usuarioId: input.usuarioId,
     },
