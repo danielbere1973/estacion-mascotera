@@ -64,9 +64,7 @@ export function CompraForm({
           />
         </div>
 
-        <div className="flex flex-col gap-2 justify-end">
-          <PagadoField usuarios={usuarios} />
-        </div>
+        <PagadoField usuarios={usuarios} />
 
         <div className="space-y-1">
           <label className="text-sm font-medium text-gray-700">Costo de envío total</label>

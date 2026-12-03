@@ -28,47 +28,51 @@ export function PagadoField({
     pagado ? "border-gray-300 bg-white text-gray-900" : "border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed"
   }`;
 
+  // Ocupa las dos columnas del formulario: a la izquierda el tilde con "Pagado por" y a la derecha la fecha.
   return (
-    <div className="flex flex-col gap-2">
-      <label className="flex items-center gap-2 text-sm font-medium text-gray-700 cursor-pointer">
-        <input
-          type="checkbox"
-          name="pagado"
-          className="h-4 w-4"
-          checked={pagado}
-          onChange={(e) => {
-            setPagado(e.target.checked);
-            // Al tildarlo propone la fecha de hoy.
-            if (e.target.checked && !fechaPago) setFechaPago(hoy());
-          }}
-        />
-        Pagado
-      </label>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="space-y-1">
-          <span className="text-xs text-gray-500">Pagado por</span>
-          <select name="pagadoPorId" defaultValue={defaultPagadoPorId} disabled={!pagado} className={claseCampo}>
-            <option value="">— Sin especificar —</option>
-            {usuarios.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.apellido}, {u.nombre}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-gray-500">Fecha de pago</span>
+    <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-2">
+      <div className="flex flex-col gap-2">
+        <label className="flex h-5 items-center gap-2 text-sm font-medium text-gray-700 cursor-pointer">
           <input
-            type="date"
-            name="fechaPago"
-            value={pagado ? fechaPago : ""}
-            onChange={(e) => setFechaPago(e.target.value)}
-            disabled={!pagado}
-            required={pagado}
-            className={claseCampo}
+            type="checkbox"
+            name="pagado"
+            className="h-4 w-4"
+            checked={pagado}
+            onChange={(e) => {
+              setPagado(e.target.checked);
+              // Al tildarlo propone la fecha de hoy.
+              if (e.target.checked && !fechaPago) setFechaPago(hoy());
+            }}
           />
+          Pagado
         </label>
+        <select
+          name="pagadoPorId"
+          defaultValue={defaultPagadoPorId}
+          disabled={!pagado}
+          aria-label="Pagado por"
+          className={claseCampo}
+        >
+          <option value="">— Sin especificar —</option>
+          {usuarios.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.apellido}, {u.nombre}
+            </option>
+          ))}
+        </select>
       </div>
+      <label className="flex flex-col gap-2">
+        <span className="flex h-5 items-center text-sm font-medium text-gray-700">Fecha de pago</span>
+        <input
+          type="date"
+          name="fechaPago"
+          value={pagado ? fechaPago : ""}
+          onChange={(e) => setFechaPago(e.target.value)}
+          disabled={!pagado}
+          required={pagado}
+          className={claseCampo}
+        />
+      </label>
     </div>
   );
 }
