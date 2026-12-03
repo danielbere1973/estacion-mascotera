@@ -164,6 +164,7 @@ model Compra {
   usuarioId           Int
   pagado              Boolean                    @default(false)
   pagadoPorId         Int?
+  fechaPago           DateTime? // se pide al marcar Pagado (las compras pagadas de antes no la tienen)
   pagadoPor           Usuario?                   @relation("CompraPagadaPor", fields: [pagadoPorId], references: [id])
   producto            Producto                   @relation(fields: [productoId], references: [id])
   proveedor           Proveedor                  @relation(fields: [proveedorId], references: [id])

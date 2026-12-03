@@ -40,6 +40,7 @@ export function EditorCompraForm({
     numeroFactura: string | null;
     pagado: boolean;
     pagadoPorId: number | null;
+    fechaPago: string; // YYYY-MM-DD o "" si no tiene
   };
   proveedores: Proveedor[];
   usuarios: Usuario[];
@@ -162,6 +163,7 @@ export function EditorCompraForm({
             usuarios={usuarios}
             defaultPagado={compra.pagado}
             defaultPagadoPorId={compra.pagadoPorId ? String(compra.pagadoPorId) : ""}
+            defaultFechaPago={compra.fechaPago}
           />
         </div>
       </div>

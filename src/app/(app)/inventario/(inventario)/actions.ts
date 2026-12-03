@@ -10,6 +10,14 @@ import { importarCostosMayoristaCore } from "@/lib/importar-costos-mayorista";
 import { importarCostosKfCore } from "@/lib/importar-costos-kf";
 import { Presentacion, UnidadMedida, TipoProductoMayorista } from "@prisma/client";
 
+// Fecha de pago de la compra (YYYY-MM-DD): obligatoria si está pagada; si no está pagada, no se guarda.
+function leerFechaPago(formData: FormData, pagado: boolean): Date | null {
+  if (!pagado) return null;
+  const valor = formData.get("fechaPago")?.toString().trim();
+  if (!valor || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) throw new Error("Ingresá la fecha de pago.");
+  return new Date(valor);
+}
+
 export async function crearCompra(formData: FormData) {
   const session = await requireAdmin("INVENTARIO");
 
@@ -27,6 +35,7 @@ export async function crearCompra(formData: FormData) {
   const numeroFactura = formData.get("numeroFactura")?.toString().trim() || null;
   const pagado = formData.get("pagado") === "on";
   const pagadoPorId = pagado && formData.get("pagadoPorId") ? Number(formData.get("pagadoPorId")) : null;
+  const fechaPago = leerFechaPago(formData, pagado);
   const fechaCompraStr = formData.get("fechaCompra")?.toString();
   const fechaCompra = fechaCompraStr ? new Date(fechaCompraStr) : new Date();
 
@@ -127,6 +136,7 @@ export async function crearCompra(formData: FormData) {
           numeroFactura,
           pagado,
           pagadoPorId,
+          fechaPago,
           fechaCompra,
           usuarioId: Number(session.user.id),
         },
@@ -217,6 +227,7 @@ export async function actualizarCompra(formData: FormData) {
   const numeroFactura = formData.get("numeroFactura")?.toString().trim() || null;
   const pagado = formData.get("pagado") === "on";
   const pagadoPorId = pagado && formData.get("pagadoPorId") ? Number(formData.get("pagadoPorId")) : null;
+  const fechaPago = leerFechaPago(formData, pagado);
 
   if (!proveedorId) throw new Error("Debe seleccionar un proveedor.");
   if (!cantidad || cantidad <= 0) throw new Error("La cantidad debe ser mayor a 0.");
@@ -317,6 +328,7 @@ export async function actualizarCompra(formData: FormData) {
         numeroFactura,
         pagado,
         pagadoPorId,
+        fechaPago,
       },
     });
 
