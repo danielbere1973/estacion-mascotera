@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
-import { eliminarVentaCore, calcularMontoCosto, agregarPagoVentaCore, eliminarPagoVentaCore } from "@/lib/ventas";
+import { eliminarVentaCore, calcularMontoCosto, agregarPagoVentaCore, editarPagoVentaCore, eliminarPagoVentaCore } from "@/lib/ventas";
 import {
   registrarPendientesCompra,
   moverOCrearTarjetaCompraMayorista,
@@ -439,6 +439,35 @@ export async function agregarPagoVenta(formData: FormData) {
 
   revalidatePath("/ventas");
   revalidatePath(`/ventas/${ventaId}/editar`);
+}
+
+export async function editarPagoVenta(formData: FormData) {
+  const session = await requireAdmin("VENTAS");
+
+  const id = Number(formData.get("id"));
+  const ventaId = parseVentaId(formData.get("ventaId"));
+  if (!id) throw new Error("Pago inválido.");
+
+  const monto = Number(formData.get("monto"));
+  const medioPago = formData.get("medioPago")?.toString().trim();
+  const fechaPagoRaw = formData.get("fechaPago")?.toString().trim();
+  const fechaPago = fechaPagoRaw ? new Date(fechaPagoRaw) : undefined;
+  const fechaAcreditacionRaw = formData.get("fechaAcreditacion")?.toString().trim() || null;
+  const fechaAcreditacion = fechaAcreditacionRaw ? new Date(fechaAcreditacionRaw) : null;
+  const descripcion = formData.get("descripcion")?.toString().trim() || null;
+  const cobradoPorId = formData.get("cobradoPorId") ? Number(formData.get("cobradoPorId")) : null;
+
+  if (!monto || monto <= 0) throw new Error("Falta el monto del pago.");
+  if (!medioPago) throw new Error("Falta el medio de pago.");
+
+  await editarPagoVentaCore(
+    id,
+    { monto, medioPago, fechaPago, fechaAcreditacion, descripcion, cobradoPorId },
+    Number(session.user.id)
+  );
+
+  revalidatePath("/ventas");
+  if (ventaId !== null) revalidatePath(`/ventas/${ventaId}/editar`);
 }
 
 export async function eliminarPagoVenta(formData: FormData) {

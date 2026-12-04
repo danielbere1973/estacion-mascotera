@@ -385,6 +385,77 @@ export async function agregarPagoVentaCore(
   return prisma.$transaction(run);
 }
 
+export async function editarPagoVentaCore(
+  pagoId: number,
+  input: PagoVentaInput,
+  usuarioId: number,
+  tx?: Prisma.TransactionClient
+) {
+  const run = async (t: Prisma.TransactionClient) => {
+    const pago = await t.pagoVenta.findUniqueOrThrow({ where: { id: pagoId } });
+    const venta = await t.venta.findUniqueOrThrow({
+      where: { id: pago.ventaId },
+      include: { detalles: true, pagos: true },
+    });
+
+    const totalACobrar = calcularTotalACobrar(
+      venta.detalles.map((d) => ({
+        cantidad: d.cantidad,
+        precioVentaUnitario: Number(d.precioVentaUnitario),
+        descuentoPorcentaje: Number(d.descuentoPorcentaje),
+      })),
+      Number(venta.costoEnvio)
+    );
+    // Lo pagado por los otros pagos de la venta (sin contar el que se edita).
+    const totalOtros = venta.pagos
+      .filter((p) => p.id !== pagoId)
+      .reduce((acc, p) => acc + Number(p.monto), 0);
+
+    if (input.monto <= 0) throw new Error("El monto del pago debe ser mayor a cero.");
+    if (totalOtros + input.monto > totalACobrar + 0.01) {
+      throw new Error(
+        `El pago excede el total a cobrar. Los otros pagos suman ${totalOtros.toFixed(2)} de ${totalACobrar.toFixed(2)}.`
+      );
+    }
+
+    await t.pagoVenta.update({
+      where: { id: pagoId },
+      data: {
+        monto: input.monto,
+        medioPago: input.medioPago,
+        fechaPago: input.fechaPago ?? pago.fechaPago,
+        fechaAcreditacion: input.fechaAcreditacion ?? null,
+        descripcion: input.descripcion ?? null,
+        cobradoPorId: input.cobradoPorId ?? null,
+      },
+    });
+
+    // Si el pago tiene una comisión vinculada, mantener el concepto con el medio de pago.
+    if (input.medioPago !== pago.medioPago) {
+      await t.costoVenta.updateMany({
+        where: { pagoVentaId: pagoId },
+        data: { concepto: `Comisión ${input.medioPago}` },
+      });
+    }
+
+    await t.venta.update({
+      where: { id: pago.ventaId },
+      data: { cobrado: totalOtros + input.monto >= totalACobrar - 0.01 && totalACobrar > 0 },
+    });
+
+    await registrarLog(t, {
+      usuarioId,
+      accion: "ACTUALIZAR",
+      entidad: "VENTA",
+      entidadId: pago.ventaId,
+      detalle: `Pago editado: ${pago.monto} → ${input.monto}`,
+    });
+  };
+
+  if (tx) return run(tx);
+  return prisma.$transaction(run);
+}
+
 export async function eliminarPagoVentaCore(pagoId: number, usuarioId: number, tx?: Prisma.TransactionClient) {
   const run = async (t: Prisma.TransactionClient) => {
     const pago = await t.pagoVenta.findUniqueOrThrow({ where: { id: pagoId } });
