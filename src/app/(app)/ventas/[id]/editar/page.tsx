@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { actualizarVenta, agregarPagoVenta, eliminarPagoVenta } from "../../actions";
+import { actualizarVenta, agregarPagoVenta, editarPagoVenta, eliminarPagoVenta } from "../../actions";
 import { EditarVentaItems } from "./editar-venta-items";
 import { CostosVenta } from "../../costos-venta";
 import { FacturadoField } from "@/components/facturado-field";
@@ -115,6 +115,7 @@ export default async function EditarVentaPage({
     fechaPago: p.fechaPago,
     fechaAcreditacion: p.fechaAcreditacion,
     descripcion: p.descripcion,
+    cobradoPorId: p.cobradoPorId,
     cobradoPor: p.cobradoPor,
   }));
 
@@ -244,6 +245,7 @@ export default async function EditarVentaPage({
         usuarios={usuarios}
         mediosPago={mediosPago}
         agregarPagoVenta={agregarPagoVenta}
+        editarPagoVenta={editarPagoVenta}
         eliminarPagoVenta={eliminarPagoVenta}
       />
     </div>
