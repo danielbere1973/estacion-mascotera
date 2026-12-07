@@ -18,6 +18,19 @@ async function configTiendanube() {
   return config;
 }
 
+// Precio de costo del sistema (Producto.precioCostoUnitario) por SKU interno, para la
+// columna "Mayorista" de la alerta. Los SKU que no están en el sistema no vienen.
+export async function costosPorSku(skus: string[]): Promise<Record<string, number>> {
+  await requireAdmin();
+  const lista = [...new Set(skus.map((s) => String(s).trim().toUpperCase()).filter(Boolean))].slice(0, 1000);
+  if (!lista.length) return {};
+  const productos = await prisma.producto.findMany({
+    where: { skuInterno: { in: lista, mode: "insensitive" } },
+    select: { skuInterno: true, precioCostoUnitario: true },
+  });
+  return Object.fromEntries(productos.map((p) => [p.skuInterno.toUpperCase(), Number(p.precioCostoUnitario)]));
+}
+
 // Variantes de la tienda con sus precios, para vincular las filas tildadas.
 export async function listarVariantesTiendanube(): Promise<VarianteConPrecioTN[]> {
   await requireAdmin();
