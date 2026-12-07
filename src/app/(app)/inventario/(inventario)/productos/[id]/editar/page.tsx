@@ -2,8 +2,10 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { actualizarProducto, reactivarProducto } from "../../../actions";
-import { agregarProveedorProducto, quitarProveedorProducto } from "./actions";
+import { agregarProveedorProducto, ajustarStockProducto, quitarProveedorProducto } from "./actions";
 import { AgregarProveedorForm } from "./agregar-proveedor-form";
+import { AjustarStockForm } from "./ajustar-stock-form";
+import { PREFIJO_AJUSTE_STOCK } from "./ajuste-stock";
 
 export default async function EditarProductoPage({
   params,
@@ -11,7 +13,7 @@ export default async function EditarProductoPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [producto, tipos, proveedores, itemsPorProveedor] = await Promise.all([
+  const [producto, tipos, proveedores, itemsPorProveedor, ajustesStock] = await Promise.all([
     prisma.producto.findUnique({
       where: { id: Number(id) },
       include: {
@@ -34,6 +36,12 @@ export default async function EditarProductoPage({
         precioConDescuento: true,
       },
       orderBy: { sku: "asc" },
+    }),
+    prisma.logActividad.findMany({
+      where: { entidad: "PRODUCTO", entidadId: Number(id), detalle: { startsWith: PREFIJO_AJUSTE_STOCK } },
+      select: { id: true, fecha: true, detalle: true, usuario: { select: { nombre: true } } },
+      orderBy: { fecha: "desc" },
+      take: 5,
     }),
   ]);
   if (!producto) notFound();
@@ -141,6 +149,35 @@ export default async function EditarProductoPage({
           Guardar cambios
         </button>
       </form>
+
+      {/* Ajuste de stock */}
+      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-800">Ajuste de stock</h2>
+          <p className="text-xs text-gray-500">
+            Para corregir la cantidad después de un conteo. No genera compra ni gasto: solo queda registrado acá.
+          </p>
+        </div>
+        <AjustarStockForm
+          key={producto.stockActual}
+          productoId={producto.id}
+          stockActual={producto.stockActual}
+          action={ajustarStockProducto}
+        />
+        {ajustesStock.length > 0 && (
+          <div className="space-y-1 border-t border-gray-100 pt-3">
+            <p className="text-xs font-medium text-gray-600">Últimos ajustes</p>
+            {ajustesStock.map((a) => (
+              <p key={a.id} className="text-xs text-gray-500">
+                <span className="text-gray-400">
+                  {a.fecha.toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" })} · {a.usuario.nombre}:
+                </span>{" "}
+                {a.detalle?.slice(PREFIJO_AJUSTE_STOCK.length).trim()}
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Proveedores */}
       <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
