@@ -4,6 +4,7 @@ import { useState } from "react";
 import { COLUMNAS_ALERTA, TITULO_ALERTA, type ResultadoAlerta } from "@/lib/scrapper/alerta-precios";
 import { EXTENSIONES_ACEPTADAS, leerAlertaDeArchivo } from "@/lib/scrapper/leer-archivo";
 import { ImpactarTN } from "./impactar-tn";
+import { costosPorSku } from "./actions";
 
 const pesos = (n: number | null) =>
   n === null ? "—" : `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
@@ -30,6 +31,10 @@ export function AlertaPrecios() {
   }
   const [error, setError] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
+  // Columna "Mayorista": precio de costo del sistema por SKU (null mientras se busca).
+  const [costos, setCostos] = useState<Record<string, number> | null>(null);
+  const [errorCostos, setErrorCostos] = useState<string | null>(null);
+  const costoDe = (sku: string | null) => (sku && costos ? costos[sku.toUpperCase()] ?? null : null);
 
   async function onArchivo(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -38,11 +43,22 @@ export function AlertaPrecios() {
     setResultado(null);
     setTildadas(new Set());
     setError(null);
+    setCostos(null);
+    setErrorCostos(null);
     setLeyendo(true);
     try {
       const r = await leerAlertaDeArchivo(f);
-      if (!r.filas.length) setError(`No encontré la tabla "${TITULO_ALERTA}" en el archivo.`);
-      else setResultado(r);
+      if (!r.filas.length) {
+        setError(`No encontré la tabla "${TITULO_ALERTA}" en el archivo.`);
+        return;
+      }
+      setResultado(r);
+      costosPorSku(r.filas.flatMap((x) => (x.sku ? [x.sku] : [])))
+        .then(setCostos)
+        .catch((e) => {
+          setCostos({});
+          setErrorCostos(e instanceof Error ? e.message : "No se pudieron traer los costos.");
+        });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
     } finally {
@@ -77,19 +93,32 @@ export function AlertaPrecios() {
             </h2>
             {resultado.descripcion && <p className="text-xs text-gray-500">{resultado.descripcion}</p>}
             <p className="text-xs text-gray-400">{archivo}</p>
+            {errorCostos && <p className="text-xs text-red-600">Mayorista: {errorCostos}</p>}
           </div>
           <div className="max-h-[60dvh] overflow-auto rounded-lg border border-gray-100">
             <table className="min-w-full text-sm">
               <thead className="sticky top-0 z-10 bg-gray-50">
                 <tr>
-                  {COLUMNAS_ALERTA.map((c, i) => (
+                  {COLUMNAS_ALERTA.flatMap((c, i) => [
                     <th
                       key={c}
                       className={`whitespace-nowrap px-3 py-2 text-xs font-semibold text-gray-600 ${i < 3 ? "text-left" : "text-right"}`}
                     >
                       {c}
-                    </th>
-                  ))}
+                    </th>,
+                    // "Mayorista" (precio de costo del sistema) va a la derecha de Present.
+                    ...(c === "Present."
+                      ? [
+                          <th
+                            key="mayorista"
+                            title="Precio de costo cargado en el sistema para ese SKU"
+                            className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600"
+                          >
+                            Mayorista
+                          </th>,
+                        ]
+                      : []),
+                  ])}
                   <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600">
                     Precio con descuento
                   </th>
@@ -99,11 +128,27 @@ export function AlertaPrecios() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {resultado.filas.map((f, i) => (
-                  <tr key={i} className={tildadas.has(i) ? "bg-blue-50" : "hover:bg-gray-50"}>
+                {resultado.filas.map((f, i) => {
+                  const costo = costoDe(f.sku);
+                  const nuevo = precioConDescuento(f.tuPrecio, f.arribaDelMejor);
+                  const bajoCosto = costo !== null && nuevo !== null && nuevo < costo;
+                  return (
+                  <tr
+                    key={i}
+                    className={tildadas.has(i) ? "bg-blue-50" : bajoCosto ? "bg-red-50 hover:bg-red-100/60" : "hover:bg-gray-50"}
+                  >
                     <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs text-gray-500">{f.sku ?? "—"}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-800">{f.producto}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-600">{f.presentacion}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-gray-700">
+                      {costos === null ? (
+                        <span className="text-gray-300">…</span>
+                      ) : costo !== null ? (
+                        pesos(costo)
+                      ) : (
+                        <span className="text-gray-300" title={f.sku ? "Ese SKU no está en el sistema" : "El informe no trae SKU"}>—</span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums">{pesos(f.tuPrecio)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.puppis)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.mercadoLibre)}</td>
@@ -111,8 +156,12 @@ export function AlertaPrecios() {
                     <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-red-600">
                       {porcentaje(f.arribaDelMejor)}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-green-700">
-                      {pesos(precioConDescuento(f.tuPrecio, f.arribaDelMejor))}
+                    <td
+                      className={`whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums ${bajoCosto ? "text-red-600" : "text-green-700"}`}
+                      title={bajoCosto ? `Queda debajo del costo (${pesos(costo)})` : undefined}
+                    >
+                      {pesos(nuevo)}
+                      {bajoCosto && <span className="block text-xs font-semibold">⚠ debajo del costo</span>}
                     </td>
                     <td className="px-3 py-1.5 text-center">
                       <input
@@ -124,7 +173,8 @@ export function AlertaPrecios() {
                       />
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -140,6 +190,7 @@ export function AlertaPrecios() {
                     presentacion: f.presentacion,
                     tuPrecio: f.tuPrecio,
                     precioNuevo: precioConDescuento(f.tuPrecio, f.arribaDelMejor),
+                    costo: costoDe(f.sku),
                   }]
                 : []
             )}

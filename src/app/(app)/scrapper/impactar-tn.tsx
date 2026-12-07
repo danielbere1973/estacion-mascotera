@@ -12,7 +12,10 @@ export type FilaParaImpactar = {
   presentacion: string;
   tuPrecio: number | null;
   precioNuevo: number | null;
+  costo: number | null; // precio de costo del sistema (columna Mayorista)
 };
+
+const bajoCosto = (f: FilaParaImpactar) => f.costo !== null && f.precioNuevo !== null && f.precioNuevo < f.costo;
 
 const pesos = (n: number | null) =>
   n === null ? "—" : `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
@@ -60,7 +63,11 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
 
   function publicar() {
     if (!aPublicar.length) return;
-    if (!window.confirm(`¿Publicar ${aPublicar.length} precios en Tiendanube? Se ven en la tienda al instante.`)) return;
+    const debajo = aPublicar.filter(({ f }) => bajoCosto(f)).length;
+    const avisoCosto = debajo
+      ? `\n\n⚠ ${debajo === 1 ? "1 precio queda" : `${debajo} precios quedan`} DEBAJO DEL COSTO: se venderían a pérdida.`
+      : "";
+    if (!window.confirm(`¿Publicar ${aPublicar.length} precios en Tiendanube? Se ven en la tienda al instante.${avisoCosto}`)) return;
     setError(null);
     startPublicar(async () => {
       try {
@@ -159,8 +166,13 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
                           "—"
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-green-700">
+                      <td
+                        className={`whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums ${bajoCosto(f) ? "text-red-600" : "text-green-700"}`}
+                      >
                         {pesos(f.precioNuevo)}
+                        {bajoCosto(f) && (
+                          <span className="block text-xs font-semibold">⚠ debajo del costo ({pesos(f.costo)})</span>
+                        )}
                       </td>
                     </tr>
                   );
