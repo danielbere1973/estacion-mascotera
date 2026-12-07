@@ -15,6 +15,11 @@ const porcentaje = (n: number | null) =>
 const precioConDescuento = (precio: number | null, arriba: number | null) =>
   precio === null || arriba === null ? null : Math.round(precio * (1 - arriba / 100));
 
+// Ganancia sobre el costo, como el margen de Inventario: (precio − costo) / costo.
+// Ej.: costo $ 33.900 y precio $ 29.615 → −12,6%.
+const rentabilidadSobreCosto = (precio: number | null, costo: number | null) =>
+  precio === null || costo === null || costo <= 0 ? null : ((precio - costo) / costo) * 100;
+
 export function AlertaPrecios() {
   const [archivo, setArchivo] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoAlerta | null>(null);
@@ -122,6 +127,12 @@ export function AlertaPrecios() {
                   <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600">
                     Precio con descuento
                   </th>
+                  <th
+                    title="Ganancia sobre el costo (Mayorista) si se vende al precio con descuento"
+                    className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600"
+                  >
+                    % Rentabilidad
+                  </th>
                   <th className="whitespace-nowrap px-3 py-2 text-center text-xs font-semibold text-gray-600">
                     Elegir{tildadas.size > 0 && ` (${tildadas.size})`}
                   </th>
@@ -132,6 +143,7 @@ export function AlertaPrecios() {
                   const costo = costoDe(f.sku);
                   const nuevo = precioConDescuento(f.tuPrecio, f.arribaDelMejor);
                   const bajoCosto = costo !== null && nuevo !== null && nuevo < costo;
+                  const rentabilidad = rentabilidadSobreCosto(nuevo, costo);
                   return (
                   <tr
                     key={i}
@@ -162,6 +174,13 @@ export function AlertaPrecios() {
                     >
                       {pesos(nuevo)}
                       {bajoCosto && <span className="block text-xs font-semibold">⚠ debajo del costo</span>}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums ${
+                        rentabilidad === null ? "text-gray-300" : rentabilidad < 0 ? "text-red-600" : "text-green-700"
+                      }`}
+                    >
+                      {costos === null ? "…" : porcentaje(rentabilidad)}
                     </td>
                     <td className="px-3 py-1.5 text-center">
                       <input
