@@ -9,9 +9,24 @@ const pesos = (n: number | null) =>
 const porcentaje = (n: number | null) =>
   n === null ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
+// Tu precio menos el porcentaje de "Arriba del mejor" (ej.: $ 44.070 con +32,8% → $ 29.615).
+const precioConDescuento = (precio: number | null, arriba: number | null) =>
+  precio === null || arriba === null ? null : Math.round(precio * (1 - arriba / 100));
+
 export function AlertaPrecios() {
   const [archivo, setArchivo] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoAlerta | null>(null);
+  // Filas tildadas (por índice). Por ahora no dispara ninguna acción.
+  const [tildadas, setTildadas] = useState<Set<number>>(new Set());
+
+  function alternar(i: number) {
+    setTildadas((prev) => {
+      const sig = new Set(prev);
+      if (sig.has(i)) sig.delete(i);
+      else sig.add(i);
+      return sig;
+    });
+  }
   const [error, setError] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
 
@@ -20,6 +35,7 @@ export function AlertaPrecios() {
     if (!f) return;
     setArchivo(f.name);
     setResultado(null);
+    setTildadas(new Set());
     setError(null);
     setLeyendo(true);
     try {
@@ -73,11 +89,17 @@ export function AlertaPrecios() {
                       {c}
                     </th>
                   ))}
+                  <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600">
+                    Precio con descuento
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2 text-center text-xs font-semibold text-gray-600">
+                    Elegir{tildadas.size > 0 && ` (${tildadas.size})`}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {resultado.filas.map((f, i) => (
-                  <tr key={i} className="hover:bg-gray-50">
+                  <tr key={i} className={tildadas.has(i) ? "bg-blue-50" : "hover:bg-gray-50"}>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-800">{f.producto}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-600">{f.presentacion}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums">{pesos(f.tuPrecio)}</td>
@@ -86,6 +108,18 @@ export function AlertaPrecios() {
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.misPichos)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-red-600">
                       {porcentaje(f.arribaDelMejor)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-green-700">
+                      {pesos(precioConDescuento(f.tuPrecio, f.arribaDelMejor))}
+                    </td>
+                    <td className="px-3 py-1.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={tildadas.has(i)}
+                        onChange={() => alternar(i)}
+                        aria-label={`Elegir ${f.producto} ${f.presentacion}`}
+                        className="h-4 w-4 cursor-pointer accent-blue-600"
+                      />
                     </td>
                   </tr>
                 ))}
