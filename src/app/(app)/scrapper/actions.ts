@@ -1,0 +1,93 @@
+"use server";
+
+import { updateTag } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/permissions";
+import { registrarLog } from "@/lib/log";
+import { TAG_CACHE_TIENDANUBE } from "@/lib/tiendanube-cache";
+import {
+  actualizarPrecioVarianteTiendanube,
+  traerVarianteTiendanube,
+  traerVariantesConPrecioTiendanube,
+  type VarianteConPrecioTN,
+} from "@/lib/tiendanube";
+
+async function configTiendanube() {
+  const config = await prisma.tiendanubeConfig.findFirst({ orderBy: { updatedAt: "desc" } });
+  if (!config) throw new Error("Tiendanube no está conectada.");
+  return config;
+}
+
+// Variantes de la tienda con sus precios, para vincular las filas tildadas.
+export async function listarVariantesTiendanube(): Promise<VarianteConPrecioTN[]> {
+  await requireAdmin();
+  const config = await configTiendanube();
+  return traerVariantesConPrecioTiendanube(config.storeId, config.accessToken);
+}
+
+export type CambioPrecioTN = {
+  productId: number;
+  variantId: number;
+  precioNuevo: number;
+  nombre: string; // para el log y el resultado
+};
+
+export type ResultadoCambioTN = {
+  variantId: number;
+  nombre: string;
+  ok: boolean;
+  detalle: string;
+};
+
+// "Impactar cambios en TN": publica el precio nuevo en cada variante elegida. Relee la
+// variante justo antes para cambiar el precio que se ve hoy (promocional si está en oferta)
+// y deja registro de cada cambio en el log de actividad.
+export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Promise<ResultadoCambioTN[]> {
+  const session = await requireAdmin();
+  if (!Array.isArray(cambios) || cambios.length === 0) throw new Error("No hay productos para impactar.");
+  if (cambios.length > 200) throw new Error("Demasiados productos de una vez (máximo 200).");
+  const repetidas = new Set<number>();
+  for (const c of cambios) {
+    if (!Number.isInteger(c.productId) || !Number.isInteger(c.variantId)) throw new Error("Producto de Tiendanube inválido.");
+    if (!Number.isFinite(c.precioNuevo) || c.precioNuevo <= 0) throw new Error(`Precio inválido para ${c.nombre}.`);
+    if (repetidas.has(c.variantId)) throw new Error(`${c.nombre} está elegido más de una vez.`);
+    repetidas.add(c.variantId);
+  }
+
+  const config = await configTiendanube();
+  const resultados: ResultadoCambioTN[] = [];
+
+  for (const c of cambios) {
+    const precioNuevo = Math.round(c.precioNuevo);
+    try {
+      const actual = await traerVarianteTiendanube(config.storeId, config.accessToken, c.productId, c.variantId);
+      const campo = actual.precioPromocional !== null ? "promotional_price" : "price";
+      const anterior = campo === "promotional_price" ? actual.precioPromocional : actual.precio;
+      await actualizarPrecioVarianteTiendanube(config.storeId, config.accessToken, c.productId, c.variantId, campo, precioNuevo);
+
+      const productoLocal = actual.sku
+        ? await prisma.producto.findUnique({ where: { skuInterno: actual.sku }, select: { id: true } })
+        : null;
+      const texto = `${anterior === null ? "sin precio" : `$ ${anterior.toLocaleString("es-AR")}`} → $ ${precioNuevo.toLocaleString("es-AR")}${campo === "promotional_price" ? " (precio promocional)" : ""}`;
+      await registrarLog(prisma, {
+        usuarioId: Number(session.user.id),
+        accion: "ACTUALIZAR",
+        entidad: "PRODUCTO",
+        entidadId: productoLocal?.id ?? null,
+        detalle: `Precio en Tiendanube (Scrapper): ${c.nombre}${actual.sku ? ` [${actual.sku}]` : ""} ${texto}`,
+      });
+      resultados.push({ variantId: c.variantId, nombre: c.nombre, ok: true, detalle: texto });
+    } catch (e) {
+      resultados.push({
+        variantId: c.variantId,
+        nombre: c.nombre,
+        ok: false,
+        detalle: e instanceof Error ? e.message : "Error desconocido",
+      });
+    }
+  }
+
+  // El catálogo mayorista guarda datos de Tiendanube por 10 minutos.
+  updateTag(TAG_CACHE_TIENDANUBE);
+  return resultados;
+}
