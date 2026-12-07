@@ -5,6 +5,7 @@
 export const TITULO_ALERTA = "Alerta: productos más caros que el mercado";
 
 export const COLUMNAS_ALERTA = [
+  "SKU",
   "Producto",
   "Present.",
   "Tu precio",
@@ -15,6 +16,8 @@ export const COLUMNAS_ALERTA = [
 ] as const;
 
 export type FilaAlerta = {
+  // SKU de la variante en Tiendanube (= skuInterno). null si el informe no lo trae.
+  sku: string | null;
   producto: string;
   presentacion: string;
   tuPrecio: number | null;
@@ -50,13 +53,20 @@ export function parsearPorcentaje(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// "ab55" → "AB55" · "—" o vacío → null.
+export function parsearSku(v: unknown): string | null {
+  const s = String(v ?? "").trim();
+  return !s || /^[—–-]+$/.test(s) ? null : s.toUpperCase();
+}
+
 // ---------- PDF: líneas de texto ----------
 
 const PRECIO = String.raw`(\$\s?[\d.]+(?:,\d+)?|[—–])`;
 const PRESENTACION = String.raw`(\d+(?:,\d+)?\s*x\s*\d+(?:,\d+)?\s*(?:kg|g|ml|l|L|u)|\d+(?:,\d+)?\s*(?:kg|g|ml|l|L|u|cc))`;
-const FILA_PDF = new RegExp(
-  String.raw`^(.+?)\s+${PRESENTACION}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+([+-]?\d+(?:,\d+)?\s?%)$`
-);
+const RESTO_FILA = String.raw`(.+?)\s+${PRESENTACION}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+([+-]?\d+(?:,\d+)?\s?%)$`;
+const FILA_PDF = new RegExp(`^${RESTO_FILA}`);
+// Con columna SKU al principio (informes desde dic. 2026): "AA92 Vital Can ..." o "— Vital Can ...".
+const FILA_PDF_CON_SKU = new RegExp(String.raw`^([A-Za-z0-9][A-Za-z0-9._/-]*|[—–])\s+${RESTO_FILA}`);
 
 // Recorre las líneas del informe desde el título de la alerta hasta la próxima sección
 // (la primera línea que ya no es encabezado, fila de la tabla ni pie de página).
@@ -67,31 +77,35 @@ export function extraerAlertaDeLineas(lineas: string[]): ResultadoAlerta {
   const filas: FilaAlerta[] = [];
   const descripcion: string[] = [];
   let enTabla = false;
+  let conSku = false;
 
   for (const linea of lineas.slice(inicio + 1)) {
     const texto = linea.replace(/\s+/g, " ").trim();
     if (!texto) continue;
     const norm = normalizar(texto);
 
-    // Encabezado de la tabla (se repite en cada página).
-    if (norm.startsWith("producto present")) {
+    // Encabezado de la tabla (se repite en cada página); dice si trae la columna SKU.
+    if (norm.startsWith("producto present") || norm.startsWith("sku producto present")) {
       enTabla = true;
+      conSku = norm.startsWith("sku");
       continue;
     }
     // Encabezado y pie de página del informe.
     if (/pagina \d+\s*$/.test(norm)) continue;
 
-    const m = texto.match(FILA_PDF);
+    const m = conSku ? texto.match(FILA_PDF_CON_SKU) : texto.match(FILA_PDF);
     if (m) {
       enTabla = true;
+      const c = conSku ? m.slice(1) : [null, ...m.slice(1)];
       filas.push({
-        producto: m[1].trim(),
-        presentacion: m[2].trim(),
-        tuPrecio: parsearPrecio(m[3]),
-        puppis: parsearPrecio(m[4]),
-        mercadoLibre: parsearPrecio(m[5]),
-        misPichos: parsearPrecio(m[6]),
-        arribaDelMejor: parsearPorcentaje(m[7]),
+        sku: parsearSku(c[0]),
+        producto: c[1]!.trim(),
+        presentacion: c[2]!.trim(),
+        tuPrecio: parsearPrecio(c[3]),
+        puppis: parsearPrecio(c[4]),
+        mercadoLibre: parsearPrecio(c[5]),
+        misPichos: parsearPrecio(c[6]),
+        arribaDelMejor: parsearPorcentaje(c[7]),
       });
       continue;
     }
@@ -110,6 +124,7 @@ export function extraerAlertaDeLineas(lineas: string[]): ResultadoAlerta {
 // ---------- CSV / Excel: filas de celdas ----------
 
 const CLAVES: Record<keyof FilaAlerta, string[]> = {
+  sku: ["sku"],
   producto: ["producto"],
   presentacion: ["present.", "present", "presentacion"],
   tuPrecio: ["tu precio"],
@@ -159,6 +174,7 @@ export function extraerAlertaDeFilas(filas: unknown[][]): ResultadoAlerta {
     const tuPrecio = parsearPrecio(celda(f, "tuPrecio"));
     if (!producto || tuPrecio === null) break; // otra sección
     resultado.push({
+      sku: parsearSku(celda(f, "sku")),
       producto,
       presentacion: String(celda(f, "presentacion") ?? "").trim(),
       tuPrecio,

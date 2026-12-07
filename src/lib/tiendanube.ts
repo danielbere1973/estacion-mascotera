@@ -53,6 +53,97 @@ export async function traerProductosTiendanube(storeId: string, accessToken: str
   return productos;
 }
 
+// ---------- Precios por variante (Scrapper › Impactar cambios en TN) ----------
+
+type VariantePrecioTN = {
+  id: number;
+  product_id: number;
+  sku: string | null;
+  price: string | null;
+  promotional_price: string | null;
+  values?: { es?: string }[];
+};
+
+export type VarianteConPrecioTN = {
+  productId: number;
+  variantId: number;
+  sku: string | null;
+  nombre: string; // "Nombre de la publicación - valor1 - valor2"
+  precio: number | null;
+  precioPromocional: number | null;
+};
+
+const aNumero = (v: string | null) => (v === null || v === "" ? null : Number(v));
+
+// Pedido con reintento si Tiendanube responde 429 (límite de pedidos por segundo).
+async function tiendanubePedido(storeId: string, accessToken: string, path: string, init?: RequestInit): Promise<Response> {
+  for (let intento = 0; ; intento++) {
+    const res = await fetch(`https://api.tiendanube.com/v1/${storeId}${path}`, {
+      ...init,
+      headers: {
+        Authentication: `bearer ${accessToken}`,
+        "User-Agent": USER_AGENT,
+        "Content-Type": "application/json",
+      },
+    });
+    if (res.status !== 429 || intento >= 5) return res;
+    const espera = Number(res.headers.get("x-rate-limit-reset")) || 1000;
+    await new Promise((r) => setTimeout(r, Math.min(espera, 5000)));
+  }
+}
+
+// Todas las variantes de la tienda con su precio de lista y promocional.
+export async function traerVariantesConPrecioTiendanube(storeId: string, accessToken: string): Promise<VarianteConPrecioTN[]> {
+  const variantes: VarianteConPrecioTN[] = [];
+  const perPage = 200;
+  for (let page = 1; ; page++) {
+    const res = await tiendanubePedido(storeId, accessToken, `/products?page=${page}&per_page=${perPage}&fields=id,name,variants`);
+    // Tiendanube responde 404 cuando se pide una página después de la última.
+    if (res.status === 404) break;
+    if (!res.ok) throw new Error(`Error Tiendanube /products: ${res.status} ${await res.text()}`);
+    const data = (await res.json()) as { id: number; name: { es?: string }; variants: VariantePrecioTN[] }[];
+    for (const p of data) {
+      for (const v of p.variants) {
+        const valores = (v.values ?? []).map((x) => x.es?.trim()).filter(Boolean);
+        variantes.push({
+          productId: p.id,
+          variantId: v.id,
+          sku: v.sku?.trim() || null,
+          nombre: [p.name?.es?.trim() ?? "", ...valores].join(" - "),
+          precio: aNumero(v.price),
+          precioPromocional: aNumero(v.promotional_price),
+        });
+      }
+    }
+    if (data.length < perPage) break;
+  }
+  return variantes;
+}
+
+export async function traerVarianteTiendanube(storeId: string, accessToken: string, productId: number, variantId: number) {
+  const res = await tiendanubePedido(storeId, accessToken, `/products/${productId}/variants/${variantId}`);
+  if (!res.ok) throw new Error(`Tiendanube respondió ${res.status} al leer la variante.`);
+  const v = (await res.json()) as VariantePrecioTN;
+  return { sku: v.sku?.trim() || null, precio: aNumero(v.price), precioPromocional: aNumero(v.promotional_price) };
+}
+
+// Cambia el precio que ve el cliente: el promocional si la variante está en oferta
+// (el de lista queda tachado), si no el de lista.
+export async function actualizarPrecioVarianteTiendanube(
+  storeId: string,
+  accessToken: string,
+  productId: number,
+  variantId: number,
+  campo: "price" | "promotional_price",
+  precio: number
+) {
+  const res = await tiendanubePedido(storeId, accessToken, `/products/${productId}/variants/${variantId}`, {
+    method: "PUT",
+    body: JSON.stringify({ [campo]: precio.toFixed(2) }),
+  });
+  if (!res.ok) throw new Error(`Tiendanube respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
 // categorias: ids de las categorías de Tiendanube del producto (ver traerCategoriasTiendanube).
 export type DatosTN = { nombre: string | null; foto: string | null; categorias: number[] };
 
