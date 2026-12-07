@@ -9,7 +9,16 @@ import type { ModuloApp } from "@prisma/client";
 import { MODULOS } from "@/lib/modulos";
 
 // soloAdmin: el link se ve solo con rol ADMIN (además del módulo, si tiene).
-type Link_ = { href: string; label: string; icon: string; exact?: boolean; modulo?: ModuloApp; soloAdmin?: boolean };
+// sub: subsección del link de arriba (va con sangría, ej. Scrapper › Exclusiones).
+type Link_ = {
+  href: string;
+  label: string;
+  icon: string;
+  exact?: boolean;
+  modulo?: ModuloApp;
+  soloAdmin?: boolean;
+  sub?: boolean;
+};
 
 // Logística se muestra como grupo desplegable (Seguimiento en vivo y Costos/KM).
 // Dashboard 2 y Cashflow van entre Dashboard y Ventas y no son módulos habilitables:
@@ -18,9 +27,10 @@ const linksSoloAdminTrasDashboard: Link_[] = [
   { href: "/dashboard-2", label: "Dashboard 2", icon: "📊", soloAdmin: true },
   { href: "/cashflow", label: "Cashflow", icon: "💰", soloAdmin: true },
 ];
-// Scrapper va debajo de Inventario; por ahora solo lo ven los administradores.
+// Scrapper (con su subsección Exclusiones) va debajo de Inventario; solo lo ven los administradores.
 const linksSoloAdminTrasInventario: Link_[] = [
-  { href: "/scrapper", label: "Scrapper", icon: "🕷️", soloAdmin: true },
+  { href: "/scrapper", label: "Scrapper", icon: "🕷️", exact: true, soloAdmin: true },
+  { href: "/scrapper/exclusiones", label: "Exclusiones", icon: "🚫", soloAdmin: true, sub: true },
 ];
 const links: Link_[] = MODULOS.filter((m) => !m.grupo && m.modulo !== "LOGISTICA").flatMap(
   ({ href, label, icon, modulo }): Link_[] => [
@@ -70,6 +80,7 @@ function NavLink({
   label,
   icon,
   exact,
+  sub,
   onNavigate,
 }: {
   href: string;
@@ -77,6 +88,7 @@ function NavLink({
   icon: string;
   exact?: boolean;
   modulo?: ModuloApp;
+  sub?: boolean;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -86,7 +98,7 @@ function NavLink({
     <Link
       href={href}
       onClick={onNavigate}
-      className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+      className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${sub ? "ml-4" : ""} ${
         active
           ? "bg-blue-600 text-white"
           : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
