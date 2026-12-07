@@ -18,10 +18,15 @@ const linksSoloAdminTrasDashboard: Link_[] = [
   { href: "/dashboard-2", label: "Dashboard 2", icon: "📊", soloAdmin: true },
   { href: "/cashflow", label: "Cashflow", icon: "💰", soloAdmin: true },
 ];
+// Scrapper va debajo de Inventario; por ahora solo lo ven los administradores.
+const linksSoloAdminTrasInventario: Link_[] = [
+  { href: "/scrapper", label: "Scrapper", icon: "🕷️", soloAdmin: true },
+];
 const links: Link_[] = MODULOS.filter((m) => !m.grupo && m.modulo !== "LOGISTICA").flatMap(
   ({ href, label, icon, modulo }): Link_[] => [
     { href, label, icon, modulo },
     ...(modulo === "DASHBOARD" ? linksSoloAdminTrasDashboard : []),
+    ...(modulo === "INVENTARIO" ? linksSoloAdminTrasInventario : []),
   ]
 );
 
