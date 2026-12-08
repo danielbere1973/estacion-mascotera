@@ -1,13 +1,6 @@
-import { AlertaPrecios } from "./alerta-precios";
+import { redirect } from "next/navigation";
 
-// "Impactar cambios en TN" actualiza las variantes de a una: con muchas puede tardar.
-export const maxDuration = 300;
-
+// Scrapper no tiene página propia: arranca en la primera subsección.
 export default function ScrapperPage() {
-  return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-gray-900">Scrapper</h1>
-      <AlertaPrecios />
-    </div>
-  );
+  redirect("/scrapper/genera-informe");
 }
