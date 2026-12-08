@@ -97,10 +97,11 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {visibles.map((p) => {
+            {visibles.map((p, i) => {
               const excluido = excluidoDe(p);
               return (
-                <tr key={p.id} className={excluido ? "bg-orange-50" : undefined}>
+                // Filas intercaladas blanco / gris; las excluidas van en naranja.
+                <tr key={p.id} className={excluido ? "bg-orange-50" : i % 2 === 1 ? "bg-gray-100" : "bg-white"}>
                   <td className="px-3 py-2 text-center">
                     <input
                       type="checkbox"
