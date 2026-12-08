@@ -2,8 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { TablaExclusiones, type ProductoCatalogoHym } from "./tabla-exclusiones";
 
 const PROVEEDOR_HYM = 5;
-// Regla fija en src/lib/hym-precios.ts (EXCLUIR_SKU_CSV): se muestra tildada y no se puede cambiar.
-const CODIGOS_EXCLUSION_FIJA = new Set(["06523"]);
 
 // Scrapper › Exclusiones: catálogo de HYM con una casilla por producto. A los tildados
 // el sync diario de HYM no les cambia el precio en Tiendanube (sí el stock, y si HYM
@@ -25,20 +23,15 @@ export default async function ExclusionesPage() {
     orderBy: [{ nombre: "asc" }, { tamanios: "asc" }],
   });
 
-  const productos: ProductoCatalogoHym[] = filas.map((f) => {
-    const codigo = f.codigoHym ?? f.sku;
-    const fija = CODIGOS_EXCLUSION_FIJA.has(codigo);
-    return {
-      id: f.id,
-      codigo,
-      nombre: f.nombre ?? "(sin nombre)",
-      tamanio: f.tamanios,
-      skuInterno: f.producto?.skuInterno ?? null,
-      activo: f.activo,
-      excluido: f.excluidoScrapper || fija,
-      fija,
-    };
-  });
+  const productos: ProductoCatalogoHym[] = filas.map((f) => ({
+    id: f.id,
+    codigo: f.codigoHym ?? f.sku,
+    nombre: f.nombre ?? "(sin nombre)",
+    tamanio: f.tamanios,
+    skuInterno: f.producto?.skuInterno ?? null,
+    activo: f.activo,
+    excluido: f.excluidoScrapper,
+  }));
 
   return (
     <div className="space-y-4">

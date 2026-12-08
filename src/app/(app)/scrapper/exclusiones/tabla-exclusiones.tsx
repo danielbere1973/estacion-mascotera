@@ -11,7 +11,6 @@ export type ProductoCatalogoHym = {
   skuInterno: string | null;
   activo: boolean; // false: ya no viene en el CSV de HYM (se muestra solo si está tildado)
   excluido: boolean;
-  fija: boolean; // regla fija del código: tildada y sin poder cambiarse
 };
 
 // Sin tildes ni mayúsculas, para que "pate" encuentre "Paté".
@@ -43,7 +42,7 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
   }, [productos, busqueda, soloExcluidos, marcas]);
 
   async function alternar(p: ProductoCatalogoHym) {
-    if (p.fija || guardando.has(p.id)) return;
+    if (guardando.has(p.id)) return;
     const nuevo = !excluidoDe(p);
     setError(null);
     setMarcas((m) => ({ ...m, [p.id]: nuevo }));
@@ -107,18 +106,14 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
                       type="checkbox"
                       className="h-4 w-4 cursor-pointer accent-orange-500 disabled:cursor-not-allowed"
                       checked={excluido}
-                      disabled={p.fija || guardando.has(p.id)}
+                      disabled={guardando.has(p.id)}
                       onChange={() => alternar(p)}
                       aria-label={`Excluir ${p.nombre}`}
-                      title={p.fija ? "Exclusión fija: el SKU está mal asignado en Tiendanube" : undefined}
                     />
                   </td>
                   <td className="hidden px-3 py-2 font-mono text-xs text-gray-600 sm:table-cell">{p.codigo}</td>
                   <td className="px-3 py-2">
                     <span className="text-gray-900">{p.nombre}</span>
-                    {p.fija && (
-                      <span className="ml-2 rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600">fija</span>
-                    )}
                     {!p.activo && (
                       <span className="ml-2 rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600">
                         ya no está en HYM
