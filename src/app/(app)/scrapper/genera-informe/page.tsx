@@ -53,7 +53,16 @@ export default async function GeneraInformePage({ searchParams }: { searchParams
               Conectar Mercado Libre
             </a>
           ) : (
-            <p className="text-xs">Faltan las variables MERCADOLIBRE_CLIENT_ID y MERCADOLIBRE_CLIENT_SECRET en Vercel.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled
+                className="cursor-not-allowed rounded-md bg-gray-200 px-3 py-1.5 font-semibold text-gray-400"
+              >
+                Conectar Mercado Libre
+              </button>
+              <span className="text-xs">Pendiente: Mercado Libre todavía no habilitó la aplicación.</span>
+            </div>
           )}
         </div>
       )}

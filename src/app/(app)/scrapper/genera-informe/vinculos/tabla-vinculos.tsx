@@ -19,7 +19,8 @@ const VACIO: DatosVinculo = {
 
 const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export function TablaVinculos({ vinculos }: { vinculos: Vinculo[] }) {
+// Mientras Mercado Libre no esté conectado, su columna y su campo quedan en gris y sin clic.
+export function TablaVinculos({ vinculos, mlConectado }: { vinculos: Vinculo[]; mlConectado: boolean }) {
   const [busqueda, setBusqueda] = useState("");
   const [soloIncompletos, setSoloIncompletos] = useState(false);
   const [editando, setEditando] = useState<DatosVinculo | null>(null);
@@ -27,10 +28,10 @@ export function TablaVinculos({ vinculos }: { vinculos: Vinculo[] }) {
   const filtrados = useMemo(() => {
     const q = sinAcentos(busqueda.trim());
     return vinculos.filter((v) => {
-      if (soloIncompletos && v.skuInterno && v.urlPuppis && v.urlMisPichos && v.urlMercadoLibre) return false;
+      if (soloIncompletos && v.skuInterno && v.urlPuppis && v.urlMisPichos && (v.urlMercadoLibre || !mlConectado)) return false;
       return !q || sinAcentos(`${v.skuInterno} ${v.marca} ${v.producto} ${v.presentacion}`).includes(q);
     });
-  }, [vinculos, busqueda, soloIncompletos]);
+  }, [vinculos, busqueda, soloIncompletos, mlConectado]);
 
   const conLink = (k: "urlPuppis" | "urlMisPichos" | "urlMercadoLibre") => vinculos.filter((v) => v[k]).length;
 
@@ -59,9 +60,10 @@ export function TablaVinculos({ vinculos }: { vinculos: Vinculo[] }) {
       <p className="text-xs text-gray-500">
         {vinculos.length} vínculos · Puppis {conLink("urlPuppis")} · Mis Pichos {conLink("urlMisPichos")} · Mercado Libre{" "}
         {conLink("urlMercadoLibre")}
+        {!mlConectado && " (Mercado Libre pendiente de habilitación)"}
       </p>
 
-      {editando && <FormVinculo inicial={editando} onCerrar={() => setEditando(null)} />}
+      {editando && <FormVinculo inicial={editando} mlConectado={mlConectado} onCerrar={() => setEditando(null)} />}
 
       <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
         <table className="w-full text-sm">
@@ -72,7 +74,7 @@ export function TablaVinculos({ vinculos }: { vinculos: Vinculo[] }) {
               <th className="px-3 py-2">Present.</th>
               <th className="px-3 py-2 text-center">Puppis</th>
               <th className="px-3 py-2 text-center">Mis Pichos</th>
-              <th className="px-3 py-2 text-center">ML</th>
+              <th className={`px-3 py-2 text-center ${mlConectado ? "" : "text-gray-300"}`}>ML</th>
               <th className="px-3 py-2"></th>
             </tr>
           </thead>
@@ -87,7 +89,9 @@ export function TablaVinculos({ vinculos }: { vinculos: Vinculo[] }) {
                 <td className="whitespace-nowrap px-3 py-1.5">{v.presentacion}</td>
                 {(["urlPuppis", "urlMisPichos", "urlMercadoLibre"] as const).map((k) => (
                   <td key={k} className="px-3 py-1.5 text-center">
-                    {v[k] ? (
+                    {k === "urlMercadoLibre" && !mlConectado ? (
+                      <span className="text-gray-300">—</span>
+                    ) : v[k] ? (
                       <a href={v[k]} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline">
                         ver
                       </a>
@@ -117,7 +121,7 @@ export function TablaVinculos({ vinculos }: { vinculos: Vinculo[] }) {
   );
 }
 
-function FormVinculo({ inicial, onCerrar }: { inicial: DatosVinculo; onCerrar: () => void }) {
+function FormVinculo({ inicial, mlConectado, onCerrar }: { inicial: DatosVinculo; mlConectado: boolean; onCerrar: () => void }) {
   const [d, setD] = useState(inicial);
   const [error, setError] = useState<string | null>(null);
   const [pendiente, iniciar] = useTransition();
@@ -185,9 +189,14 @@ function FormVinculo({ inicial, onCerrar }: { inicial: DatosVinculo; onCerrar: (
           Link Mis Pichos (…?talle=…)
           <input className={entrada} value={d.urlMisPichos} onChange={campo("urlMisPichos")} />
         </label>
-        <label className="text-xs text-gray-600">
-          Link Mercado Libre (…/p/MLA…)
-          <input className={entrada} value={d.urlMercadoLibre} onChange={campo("urlMercadoLibre")} />
+        <label className={`text-xs ${mlConectado ? "text-gray-600" : "text-gray-400"}`}>
+          Link Mercado Libre (…/p/MLA…){!mlConectado && " · pendiente"}
+          <input
+            className={`${entrada} disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400`}
+            value={d.urlMercadoLibre}
+            onChange={campo("urlMercadoLibre")}
+            disabled={!mlConectado}
+          />
         </label>
       </div>
       <label className="flex items-center gap-2 text-sm text-gray-700">

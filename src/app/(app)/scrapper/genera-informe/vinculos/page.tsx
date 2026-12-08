@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { estadoMercadoLibre } from "@/lib/mercadolibre";
 import { TablaVinculos } from "./tabla-vinculos";
 
 // Scrapper › Genera Informe › Vínculos: el link de cada producto en Puppis, Mis Pichos y
 // Mercado Libre. El acceso (solo administradores) lo controla el layout de /scrapper.
 export default async function VinculosPage() {
-  const vinculos = await prisma.vinculoPrecioMercado.findMany({ orderBy: [{ marca: "asc" }, { producto: "asc" }, { id: "asc" }] });
+  const [vinculos, ml] = await Promise.all([
+    prisma.vinculoPrecioMercado.findMany({ orderBy: [{ marca: "asc" }, { producto: "asc" }, { id: "asc" }] }),
+    estadoMercadoLibre(),
+  ]);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -20,6 +24,7 @@ export default async function VinculosPage() {
         Dejá vacío el link del competidor que no lo vende.
       </p>
       <TablaVinculos
+        mlConectado={ml.conectado}
         vinculos={vinculos.map((v) => ({
           id: v.id,
           skuInterno: v.skuInterno ?? "",
