@@ -2,7 +2,7 @@
 // La sección "Alerta: productos más caros que el mercado" mantiene el formato que lee
 // Scrapper (src/lib/scrapper/alerta-precios.ts): una fila por línea, con columna SKU.
 import { jsPDF } from "jspdf";
-import { autoTable, type RowInput } from "jspdf-autotable";
+import { autoTable, type CellInput, type RowInput } from "jspdf-autotable";
 import { TITULO_ALERTA } from "@/lib/scrapper/alerta-precios";
 import type { FilaComparada, Informe } from "./calculo";
 
@@ -13,6 +13,7 @@ const VERDE: [number, number, number] = [21, 128, 61];
 const ROJO: [number, number, number] = [185, 28, 28];
 const GRIS: [number, number, number] = [107, 114, 128];
 const TEXTO: [number, number, number] = [17, 24, 39];
+const GRIS_CLARO: [number, number, number] = [203, 207, 214]; // Mercado Libre sin conectar
 const MARGEN = 32;
 
 const pesos = (n: number | null) => (n === null ? "—" : `$ ${Math.round(n).toLocaleString("es-AR")}`);
@@ -68,11 +69,18 @@ export function generarPdfInforme(inf: Informe): Blob {
       headStyles: { fillColor: [243, 244, 246], textColor: [75, 85, 99], fontStyle: "bold" },
       alternateRowStyles: { fillColor: [249, 250, 251] },
       showHead: "everyPage",
+      didParseCell: (data) => {
+        if (sinMl && data.section === "head" && /Mercado Libre|vs ML/.test(String(data.cell.raw))) data.cell.styles.textColor = GRIS_CLARO;
+      },
       ...opciones,
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
   };
   const r = inf.resumen;
+  // Sin precios de Mercado Libre (todavía no está conectado): sus columnas quedan en gris claro.
+  const sinMl = r.nMl === 0;
+  const celdaMl = (texto: string, color = TEXTO): CellInput =>
+    sinMl ? { content: "—", styles: { textColor: GRIS_CLARO } } : { content: texto, styles: { textColor: color } };
 
   // ---------- Encabezado y resumen ----------
   doc.setFont("helvetica", "bold").setFontSize(20).setTextColor(...TEXTO);
@@ -100,7 +108,7 @@ export function generarPdfInforme(inf: Informe): Blob {
   const tarjetas: [string, string, string][] = [
     ["Presentaciones comparadas", entero(r.n), `${entero(r.nPuppis)} Puppis · ${entero(r.nMl)} Mercado Libre · ${entero(r.nMisPichos)} Mis Pichos`],
     ["Diferencia mediana vs. Puppis", pct(r.medPuppis), `Más barato en ${entero(r.baratoPuppis)} productos`],
-    ["Diferencia mediana vs. Mercado Libre", pct(r.medMl), `Más barato en ${entero(r.baratoMl)} productos`],
+    ["Diferencia mediana vs. Mercado Libre", pct(r.medMl), sinMl ? "Pendiente de conexión" : `Más barato en ${entero(r.baratoMl)} productos`],
     ["Diferencia mediana vs. Mis Pichos", pct(r.medMisPichos), `Más barato en ${entero(r.baratoMisPichos)} productos`],
     ["Tu posición contra el mejor precio", entero(r.nBarato), `más baratos · ${entero(r.nLinea)} en línea (±3%) · ${entero(r.nCaro)} más caros`],
   ];
@@ -109,10 +117,11 @@ export function generarPdfInforme(inf: Informe): Blob {
   espacio(70);
   tarjetas.forEach(([etiqueta, valor, nota], i) => {
     const x = MARGEN + i * (anchoT + gap);
+    const gris = sinMl && etiqueta.includes("Mercado Libre");
     doc.setDrawColor(229, 231, 235).setFillColor(255, 255, 255).roundedRect(x, y, anchoT, 64, 4, 4, "FD");
-    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...GRIS).text(etiqueta, x + 8, y + 14);
-    doc.setFont("helvetica", "bold").setFontSize(17).setTextColor(...TEXTO).text(valor, x + 8, y + 36);
-    doc.setFont("helvetica", "normal").setFontSize(7).setTextColor(...GRIS).text(doc.splitTextToSize(nota, anchoT - 16) as string[], x + 8, y + 50);
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...(gris ? GRIS_CLARO : GRIS)).text(etiqueta, x + 8, y + 14);
+    doc.setFont("helvetica", "bold").setFontSize(17).setTextColor(...(gris ? GRIS_CLARO : TEXTO)).text(valor, x + 8, y + 36);
+    doc.setFont("helvetica", "normal").setFontSize(7).setTextColor(...(gris ? GRIS_CLARO : GRIS)).text(doc.splitTextToSize(nota, anchoT - 16) as string[], x + 8, y + 50);
   });
   y += 76;
 
@@ -126,7 +135,7 @@ export function generarPdfInforme(inf: Informe): Blob {
     inf.porMarca.map((m) => [
       `${m.marca} (${m.productos})`,
       { content: m.medPuppis === null ? "—" : `${pct(m.medPuppis)} (${m.nPuppis})`, styles: { textColor: colorPct(m.medPuppis), halign: "right" } },
-      { content: m.medMl === null ? "—" : `${pct(m.medMl)} (${m.nMl})`, styles: { textColor: colorPct(m.medMl), halign: "right" } },
+      { content: m.medMl === null ? "—" : `${pct(m.medMl)} (${m.nMl})`, styles: { textColor: sinMl ? GRIS_CLARO : colorPct(m.medMl), halign: "right" } },
       { content: m.medMisPichos === null ? "—" : `${pct(m.medMisPichos)} (${m.nMisPichos})`, styles: { textColor: colorPct(m.medMisPichos), halign: "right" } },
     ]),
     { headStyles: { fillColor: [243, 244, 246], textColor: [75, 85, 99], fontStyle: "bold", halign: "right" }, columnStyles: { 0: { halign: "left" } } },
@@ -146,7 +155,7 @@ export function generarPdfInforme(inf: Informe): Blob {
       f.presentacion,
       pesos(f.precioEm),
       pesos(f.puppis),
-      pesos(f.ml),
+      celdaMl(pesos(f.ml)),
       pesos(f.misPichos),
       { content: pct(f.difMejor), styles: { textColor: VERDE } },
       pesos(f.ahorroCliente),
@@ -183,7 +192,7 @@ export function generarPdfInforme(inf: Informe): Blob {
         f.presentacion,
         pesos(f.precioEm),
         pesos(f.puppis),
-        pesos(f.ml),
+        celdaMl(pesos(f.ml)),
         pesos(f.misPichos),
         { content: pct(f.difMejor), styles: { textColor: ROJO } },
       ]),
@@ -230,10 +239,10 @@ export function generarPdfInforme(inf: Informe): Blob {
       f.presentacion,
       pesos(f.precioEm),
       pesos(f.puppis),
-      pesos(f.ml),
+      celdaMl(pesos(f.ml)),
       pesos(f.misPichos),
       { content: pct(f.difPuppis), styles: { textColor: colorPct(f.difPuppis) } },
-      { content: pct(f.difMl), styles: { textColor: colorPct(f.difMl) } },
+      celdaMl(pct(f.difMl), colorPct(f.difMl)),
       { content: pct(f.difMisPichos), styles: { textColor: colorPct(f.difMisPichos) } },
       { content: f.posicion, styles: { textColor: f.posicion === "Más barato" ? VERDE : f.posicion === "Más caro" ? ROJO : GRIS } },
     ]),
