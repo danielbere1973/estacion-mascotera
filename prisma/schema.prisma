@@ -450,6 +450,7 @@ model InformePreciosMercado {
   fecha     DateTime @default(now())
   usuarioId Int?
   filasJson Json // FilaInformeGuardada[]
+  resumenJson Json? // ResumenLog: cuántos se compararon, posiciones y alertas (para el log)
 
   @@index([fecha])
 }

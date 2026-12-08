@@ -21,14 +21,13 @@ export default async function VinculosPage() {
       <p className="text-sm text-gray-600">
         Cada fila es una presentación de tu catálogo (por SKU de Tiendanube) con su link en cada competidor. Puppis lleva{" "}
         <code>?skuId=</code>, Mis Pichos <code>?talle=</code> y Mercado Libre la publicación de catálogo (<code>/p/MLA…</code>).
-        Dejá vacío el link del competidor que no lo vende.
+        Un guion (—) significa que ese competidor no vende la presentación.
       </p>
       <TablaVinculos
         mlConectado={ml.conectado}
         vinculos={vinculos.map((v) => ({
           id: v.id,
           skuInterno: v.skuInterno ?? "",
-          segmento: v.segmento,
           marca: v.marca,
           producto: v.producto,
           presentacion: v.presentacion,

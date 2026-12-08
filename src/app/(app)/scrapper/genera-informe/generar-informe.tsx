@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { calcularInforme, type FilaLeida } from "@/lib/precios-mercado/calculo";
-import { guardarInforme, leerLoteCompetencia, prepararInforme } from "./actions";
+import { guardarInforme, informeAnterior, leerLoteCompetencia, prepararInforme } from "./actions";
 
 const TAMANIO_TANDA = 5;
 
@@ -17,6 +18,7 @@ type Estado =
 export function GenerarInforme({ titulo }: { titulo: string }) {
   const [estado, setEstado] = useState<Estado>({ fase: "inicio" });
   const urlRef = useRef<string | null>(null);
+  const router = useRouter();
 
   // Libera el PDF anterior al generar otro o al salir de la página.
   useEffect(() => () => {
@@ -43,22 +45,29 @@ export function GenerarInforme({ titulo }: { titulo: string }) {
         for (const p of precios) Object.assign(porId.get(p.vinculoId)!, p);
       }
 
-      setEstado({ fase: "generando", progreso: 92, paso: "Guardando el relevamiento…" });
-      const anterior = await guardarInforme(filas.map((f) => ({ vinculoId: f.vinculoId, sku: f.sku, precioEm: f.precioEm })));
-
-      setEstado({ fase: "generando", progreso: 96, paso: "Armando el PDF…" });
+      setEstado({ fase: "generando", progreso: 91, paso: "Comparando con el informe anterior…" });
+      const anterior = await informeAnterior();
       const informe = calcularInforme(filas, anterior ? { fecha: new Date(anterior.fecha), filas: anterior.filas } : null);
+
+      setEstado({ fase: "generando", progreso: 94, paso: "Guardando el relevamiento…" });
+      const r = informe.resumen;
+      await guardarInforme(
+        filas.map((f) => ({ vinculoId: f.vinculoId, sku: f.sku, precioEm: f.precioEm })),
+        { leidos: filas.length, comparados: r.n, barato: r.nBarato, linea: r.nLinea, caro: r.nCaro, alertas: informe.alertas.length },
+      );
+
+      setEstado({ fase: "generando", progreso: 97, paso: "Armando el PDF…" });
       const { generarPdfInforme, nombreArchivoInforme } = await import("@/lib/precios-mercado/pdf");
       const blob = generarPdfInforme(informe);
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
-      const r = informe.resumen;
       setEstado({
         fase: "listo",
         url,
         nombre: nombreArchivoInforme(informe.fecha),
         resumen: `${r.n} presentaciones comparadas · ${r.nBarato} más baratas · ${r.nLinea} en línea · ${r.nCaro} más caras · ${informe.alertas.length} alertas`,
       });
+      router.refresh(); // actualiza el log de informes
     } catch (e) {
       setEstado({ fase: "error", mensaje: e instanceof Error ? e.message : "No se pudo generar el informe." });
     }
