@@ -2,6 +2,12 @@ import { prisma } from "@/lib/prisma";
 import { TablaExclusiones, type ProductoCatalogoHym } from "./tabla-exclusiones";
 
 const PROVEEDOR_HYM = 5;
+const UNA_SEMANA_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Fuera del componente: la fecha de corte se calcula en cada request (la página lee la base).
+function haceUnaSemana() {
+  return new Date(Date.now() - UNA_SEMANA_MS);
+}
 
 // Scrapper › Exclusiones: catálogo de HYM con una casilla por producto. A los tildados
 // el sync diario de HYM no les cambia el precio en Tiendanube (sí el stock, y si HYM
@@ -18,6 +24,7 @@ export default async function ExclusionesPage() {
       tamanios: true,
       activo: true,
       excluidoScrapper: true,
+      excluidoScrapperDesde: true,
       producto: { select: { skuInterno: true } },
     },
     orderBy: [{ nombre: "asc" }, { tamanios: "asc" }],
@@ -33,13 +40,34 @@ export default async function ExclusionesPage() {
     excluido: f.excluidoScrapper,
   }));
 
+  // Cartel: rojo si algún producto lleva más de una semana excluido; si no, verde.
+  const corte = haceUnaSemana();
+  const hayExclusionesViejas = filas.some(
+    (f) => f.excluidoScrapper && f.excluidoScrapperDesde !== null && f.excluidoScrapperDesde < corte,
+  );
+  const hayExclusiones = filas.some((f) => f.excluidoScrapper);
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-gray-900">Exclusiones</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          A los productos tildados el scrapper diario de HYM no les cambia el precio en Tiendanube. El stock se sigue
-          actualizando y, si HYM los marca &quot;Sin Stock&quot;, se les vacían los precios como al resto.
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">Exclusiones</h1>
+          <p className="mt-1 text-sm text-gray-600">
+            A los productos tildados el scrapper diario de HYM no les cambia el precio en Tiendanube. El stock se sigue
+            actualizando y, si HYM los marca &quot;Sin Stock&quot;, se les vacían los precios como al resto.
+          </p>
+        </div>
+        <p
+          role="status"
+          className={`self-end whitespace-nowrap rounded-lg px-3 py-2 text-sm font-bold sm:self-start ${
+            hayExclusionesViejas ? "bg-red-600 text-white" : "bg-green-500 text-black"
+          }`}
+        >
+          {hayExclusionesViejas
+            ? "Hay exclusiones +1 semana"
+            : hayExclusiones
+              ? "Exclusiones de menos de 1 semana"
+              : "Sin exclusiones"}
         </p>
       </div>
       <TablaExclusiones productos={productos} />
