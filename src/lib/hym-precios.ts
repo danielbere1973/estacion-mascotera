@@ -27,14 +27,9 @@ const COL_SIN_VARIANTE_TN = 12; // columna M
 // IMPORTANTE: el código HYM se compara tal cual viene, SIN sacar ceros a la
 // izquierda. El cero es intencional: HYM puede tener "0122" y "5122" (o
 // "0122" y "122") como productos distintos, y normalizarlos los fusionaría
-// mal. El caso 06523 abajo es un ejemplo real de esto.
+// mal.
 //
-// Exclusiones confirmadas manualmente tras revisar contra sistema_em:
-// - 6523-0.850: el SKU está mal asignado en Tiendanube a un producto distinto,
-//   no al pouch húmedo real de HYM (que no existe en TN).
-const EXCLUIR_SKU_CSV = new Set(["06523"]);
-//
-// Aparte de esa regla fija, en Scrapper › Exclusiones se tildan productos del catálogo
+// En Scrapper › Exclusiones se tildan productos del catálogo
 // HYM (HistorialStockMayorista.excluidoScrapper) a los que no se les cambia el precio
 // en Tiendanube: el stock y el vaciado de precios por "Sin Stock" se siguen aplicando.
 
@@ -72,7 +67,6 @@ export type FilaSinResolver = {
 
 export type ResultadoCalculoHym = {
   cambios: FilaCambioHym[];
-  excluidos: FilaCambioHym[];
   sinResolver: FilaSinResolver[];
   resumen: {
     totalFilasCsv: number;
@@ -84,7 +78,7 @@ export type ResultadoCalculoHym = {
     sinSkuInterno: number;
     sinVarianteTN: number;
     sinCambioReal: number;
-    // Productos del CSV con el precio congelado (Scrapper › Exclusiones + regla fija).
+    // Productos del CSV con el precio congelado (tildados en Scrapper › Exclusiones).
     // Opcional: las corridas guardadas antes no lo tienen.
     excluidosScrapper?: number;
   };
@@ -170,7 +164,6 @@ export async function calcularCambiosHym(
   const skusPrecioExcluido = new Set(tildados.map((t) => t.sku));
 
   const cambios: FilaCambioHym[] = [];
-  const excluidos: FilaCambioHym[] = [];
   const sinResolver: FilaSinResolver[] = [];
 
   let soloPrecios = 0;
@@ -227,7 +220,7 @@ export async function calcularCambiosHym(
 
     let esCasoInvalido = false;
     const precioExcluido = skusPrecioExcluido.has(normalizarSku(String(fila.SKU ?? "").trim()));
-    if (precioExcluido || EXCLUIR_SKU_CSV.has(fila.SKU)) excluidosScrapper++;
+    if (precioExcluido) excluidosScrapper++;
 
     if (estadoStock === "Sin Stock") {
       nuevoPrice = null;
@@ -316,16 +309,11 @@ export async function calcularCambiosHym(
       ...(precioExcluido && !esVaciarPorSinStock ? { precioExcluido: true } : {}),
     };
 
-    if (EXCLUIR_SKU_CSV.has(fila.SKU)) {
-      excluidos.push(filaCambio);
-    } else {
-      cambios.push(filaCambio);
-    }
+    cambios.push(filaCambio);
   }
 
   return {
     cambios,
-    excluidos,
     sinResolver,
     resumen: {
       totalFilasCsv: filasCsv.length,

@@ -318,21 +318,6 @@ export function TablaCambiosHym({
           </ul>
         </details>
       )}
-
-      {resultado.excluidos.length > 0 && (
-        <details className="rounded-lg border border-gray-200 p-3 text-sm">
-          <summary className="cursor-pointer font-medium text-gray-700">
-            {resultado.excluidos.length} excluidos por regla fija (SKU con mapeo conocido-erróneo)
-          </summary>
-          <ul className="mt-2 space-y-1 text-xs text-gray-500">
-            {resultado.excluidos.map((f, i) => (
-              <li key={i}>
-                {f.skuHym} — {f.nombreHym}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
   );
 }
