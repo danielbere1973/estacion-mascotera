@@ -179,7 +179,7 @@ export function AlertaPrecios() {
                       tildadas.has(i)
                         ? "bg-blue-50"
                         : bajoCosto
-                          ? "bg-red-50 hover:bg-red-100/60"
+                          ? "bg-red-100 hover:bg-red-200/70"
                           : // Filas intercaladas (el rojo de "debajo del costo" tiene prioridad).
                             i % 2 === 1
                             ? "bg-gray-100 hover:bg-gray-200/70"
