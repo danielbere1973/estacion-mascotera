@@ -13,6 +13,7 @@ export type FilaParaImpactar = {
   tuPrecio: number | null;
   precioNuevo: number | null;
   costo: number | null; // precio de costo del sistema (columna Mayorista)
+  aplicarExclusion: boolean; // "Aplicar a Exclusiones": al publicar, tildarlo en Scrapper › Exclusiones
 };
 
 const bajoCosto = (f: FilaParaImpactar) => f.costo !== null && f.precioNuevo !== null && f.precioNuevo < f.costo;
@@ -67,12 +68,22 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
     const avisoCosto = debajo
       ? `\n\n⚠ ${debajo === 1 ? "1 precio queda" : `${debajo} precios quedan`} DEBAJO DEL COSTO: se venderían a pérdida.`
       : "";
-    if (!window.confirm(`¿Publicar ${aPublicar.length} precios en Tiendanube? Se ven en la tienda al instante.${avisoCosto}`)) return;
+    const excluir = aPublicar.filter(({ f }) => f.aplicarExclusion).length;
+    const avisoExclusion = excluir
+      ? `\n\n${excluir === 1 ? "1 producto queda" : `${excluir} productos quedan`} tildado${excluir === 1 ? "" : "s"} en Exclusiones: el scrapper diario de HYM no le${excluir === 1 ? "" : "s"} va a cambiar el precio.`
+      : "";
+    if (!window.confirm(`¿Publicar ${aPublicar.length} precios en Tiendanube? Se ven en la tienda al instante.${avisoCosto}${avisoExclusion}`)) return;
     setError(null);
     startPublicar(async () => {
       try {
         const r = await impactarPreciosTiendanube(
-          aPublicar.map(({ f, v }) => ({ productId: v.productId, variantId: v.variantId, precioNuevo: f.precioNuevo!, nombre: v.nombre }))
+          aPublicar.map(({ f, v }) => ({
+            productId: v.productId,
+            variantId: v.variantId,
+            precioNuevo: f.precioNuevo!,
+            nombre: v.nombre,
+            aplicarExclusion: f.aplicarExclusion,
+          }))
         );
         setResultados(r);
         setVariantes(null);
@@ -133,6 +144,7 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
                           {f.sku && <span className="mr-1 font-mono text-xs text-gray-500">{f.sku}</span>}
                           {f.producto} <span className="text-gray-500">{f.presentacion}</span>
                         </span>
+                        {f.aplicarExclusion && <span className="block text-xs text-orange-600">🚫 se aplica a Exclusiones</span>}
                         {vinculo?.metodo === "sku" && !mostrarAviso && (
                           <span className="block text-xs text-green-600">✓ por SKU</span>
                         )}
