@@ -2,6 +2,9 @@ import * as XLSX from "xlsx";
 import { parsearCSV, corregirEncoding } from "@/lib/csv";
 import { prisma } from "@/lib/prisma";
 import { calcularMargenPorPeso, calificaParaMargenPorPeso } from "@/lib/margen-productos";
+import { normalizarSku } from "@/lib/importar-costos-mayorista";
+
+const PROVEEDOR_HYM = 5;
 
 type VarianteTN = {
   id: number;
@@ -30,6 +33,10 @@ const COL_SIN_VARIANTE_TN = 12; // columna M
 // - 6523-0.850: el SKU está mal asignado en Tiendanube a un producto distinto,
 //   no al pouch húmedo real de HYM (que no existe en TN).
 const EXCLUIR_SKU_CSV = new Set(["06523"]);
+//
+// Aparte de esa regla fija, en Scrapper › Exclusiones se tildan productos del catálogo
+// HYM (HistorialStockMayorista.excluidoScrapper) a los que no se les cambia el precio
+// en Tiendanube: el stock y el vaciado de precios por "Sin Stock" se siguen aplicando.
 
 export type FilaCambioHym = {
   skuHym: string;
@@ -52,6 +59,8 @@ export type FilaCambioHym = {
   cambiaPrecio: boolean;
   cambiaPromo: boolean;
   cambiaStock: boolean;
+  // Tildado en Scrapper › Exclusiones: no se le cambia el precio en Tiendanube.
+  precioExcluido?: boolean;
 };
 
 export type FilaSinResolver = {
@@ -75,6 +84,9 @@ export type ResultadoCalculoHym = {
     sinSkuInterno: number;
     sinVarianteTN: number;
     sinCambioReal: number;
+    // Productos del CSV con el precio congelado (Scrapper › Exclusiones + regla fija).
+    // Opcional: las corridas guardadas antes no lo tienen.
+    excluidosScrapper?: number;
   };
 };
 
@@ -150,6 +162,13 @@ export async function calcularCambiosHym(
   });
   const productoDbPorSkuInterno = new Map(productosDb.map((p) => [p.skuInterno.toUpperCase(), p]));
 
+  // El catálogo guarda el SKU normalizado (como lo importa importarCostosMayoristaCore).
+  const tildados = await prisma.historialStockMayorista.findMany({
+    where: { proveedorId: PROVEEDOR_HYM, excluidoScrapper: true },
+    select: { sku: true },
+  });
+  const skusPrecioExcluido = new Set(tildados.map((t) => t.sku));
+
   const cambios: FilaCambioHym[] = [];
   const excluidos: FilaCambioHym[] = [];
   const sinResolver: FilaSinResolver[] = [];
@@ -162,6 +181,7 @@ export async function calcularCambiosHym(
   let sinSkuInterno = 0;
   let sinVarianteTN = 0;
   let sinCambioReal = 0;
+  let excluidosScrapper = 0;
 
   for (const fila of filasCsv) {
     const skuCsv = String(fila.SKU ?? "").toLowerCase().trim();
@@ -206,6 +226,8 @@ export async function calcularCambiosHym(
     let esVaciarPorSinStock = false;
 
     let esCasoInvalido = false;
+    const precioExcluido = skusPrecioExcluido.has(normalizarSku(String(fila.SKU ?? "").trim()));
+    if (precioExcluido || EXCLUIR_SKU_CSV.has(fila.SKU)) excluidosScrapper++;
 
     if (estadoStock === "Sin Stock") {
       nuevoPrice = null;
@@ -225,7 +247,9 @@ export async function calcularCambiosHym(
       const coefPromo = 1 + margen / 100;
       const coefLista = coefPromo / 0.9;
 
-      if (teniaPromo) {
+      if (precioExcluido) {
+        // Excluido en el Scrapper: quedan los precios que tiene hoy en Tiendanube.
+      } else if (teniaPromo) {
         nuevoPrice = redondearArriba(precioHym * coefLista);
         nuevoPromo = redondearArriba(precioHym * coefPromo);
         precioYPromo++;
@@ -259,13 +283,14 @@ export async function calcularCambiosHym(
         if (cambiaPrecio) partes.push(`Precio → $${nuevoPrice}`);
         if (cambiaPromo) partes.push(`Promo → ${nuevoPromo === null ? "vaciar" : `$${nuevoPromo}`}`);
         if (cambiaStock) partes.push(`Stock → ${nuevoStock}`);
+        if (precioExcluido) partes.push("Precio excluido (Scrapper)");
         accion = partes.join(" | ");
       }
     }
 
     const sinCambio = !esCasoInvalido && !cambiaPrecio && !cambiaPromo && !cambiaStock;
     if (sinCambio) sinCambioReal++;
-    if (sinCambio) accion = "Sin cambio real";
+    if (sinCambio) accion = precioExcluido && !esVaciarPorSinStock ? "Sin cambio real (precio excluido)" : "Sin cambio real";
 
     const filaCambio: FilaCambioHym = {
       skuHym: fila.SKU,
@@ -288,6 +313,7 @@ export async function calcularCambiosHym(
       cambiaPrecio,
       cambiaPromo,
       cambiaStock,
+      ...(precioExcluido && !esVaciarPorSinStock ? { precioExcluido: true } : {}),
     };
 
     if (EXCLUIR_SKU_CSV.has(fila.SKU)) {
@@ -311,6 +337,7 @@ export async function calcularCambiosHym(
       sinSkuInterno,
       sinVarianteTN,
       sinCambioReal,
+      excluidosScrapper,
     },
   };
 }

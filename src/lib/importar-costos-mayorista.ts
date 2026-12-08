@@ -8,7 +8,8 @@ import { calcularMargenPorPeso, calificaParaMargenPorPeso } from "@/lib/margen-p
 // desde /inventario (arrastrar archivo) como por el sync automático que
 // dispara el servicio local (server.py) cuando el scraper termina.
 
-function normalizarSku(sku: string): string {
+// También la usa el sync de HYM para cruzar el CSV con las exclusiones del Scrapper.
+export function normalizarSku(sku: string): string {
   const s = sku.startsWith("0") ? sku.slice(1) : sku;
   return s.toLowerCase();
 }
