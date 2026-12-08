@@ -9,6 +9,9 @@ import { tokenMercadoLibre } from "@/lib/mercadolibre";
 import { leerMercadoLibre, leerMisPichos, leerPuppis, type LecturaPrecio } from "@/lib/precios-mercado/leer";
 import type { EstadoPrecioEm, FilaInformeGuardada, FilaLeida, Sitio } from "@/lib/precios-mercado/calculo";
 
+// Lo que se muestra en el log de informes generados.
+export type ResumenLog = { leidos: number; comparados: number; barato: number; linea: number; caro: number; alertas: number };
+
 // ---------- Generar el informe (lo maneja el navegador por pasos, para la barra de progreso) ----------
 
 // Paso 1: los vínculos activos con tu precio de Tiendanube (precio que ve el cliente: el
@@ -93,85 +96,30 @@ export async function leerLoteCompetencia(ids: number[]): Promise<PreciosCompete
   );
 }
 
-// Paso 3: guarda los precios de este informe y devuelve los del anterior (para las alertas de aumentos).
-export async function guardarInforme(
-  filas: FilaInformeGuardada[],
-): Promise<{ fecha: string; filas: FilaInformeGuardada[] } | null> {
-  const session = await requireAdmin();
+// Paso 3: los precios del informe anterior (para las alertas de aumentos).
+export async function informeAnterior(): Promise<{ fecha: string; filas: FilaInformeGuardada[] } | null> {
+  await requireAdmin();
   const anterior = await prisma.informePreciosMercado.findFirst({ orderBy: { fecha: "desc" } });
+  return anterior ? { fecha: anterior.fecha.toISOString(), filas: anterior.filasJson as FilaInformeGuardada[] } : null;
+}
+
+// Paso 4: guarda los precios de este informe y su resumen para el log.
+export async function guardarInforme(filas: FilaInformeGuardada[], resumen: ResumenLog) {
+  const session = await requireAdmin();
+  const n = (x: unknown) => (Number.isFinite(Number(x)) ? Math.max(0, Math.round(Number(x))) : 0);
   await prisma.informePreciosMercado.create({
     data: {
       usuarioId: Number(session.user.id),
       filasJson: filas.map((f) => ({ vinculoId: f.vinculoId, sku: f.sku, precioEm: f.precioEm })),
+      resumenJson: {
+        leidos: n(resumen.leidos),
+        comparados: n(resumen.comparados),
+        barato: n(resumen.barato),
+        linea: n(resumen.linea),
+        caro: n(resumen.caro),
+        alertas: n(resumen.alertas),
+      },
     },
   });
   revalidatePath("/scrapper/genera-informe");
-  return anterior ? { fecha: anterior.fecha.toISOString(), filas: anterior.filasJson as FilaInformeGuardada[] } : null;
-}
-
-// ---------- Vínculos ----------
-
-export type DatosVinculo = {
-  id?: number;
-  skuInterno: string;
-  segmento: string;
-  marca: string;
-  producto: string;
-  presentacion: string;
-  urlPuppis: string;
-  urlMisPichos: string;
-  urlMercadoLibre: string;
-  activo: boolean;
-};
-
-function urlOpcional(valor: string, dominio: RegExp, nombre: string) {
-  const v = valor.trim();
-  if (!v) return null;
-  let u: URL;
-  try {
-    u = new URL(v);
-  } catch {
-    throw new Error(`El link de ${nombre} no es una dirección válida.`);
-  }
-  if (u.protocol !== "https:" || !dominio.test(u.hostname)) throw new Error(`El link de ${nombre} tiene que ser de ${nombre}.`);
-  return u.toString();
-}
-
-export async function guardarVinculo(d: DatosVinculo) {
-  await requireAdmin();
-  const texto = (s: string, campo: string) => {
-    const t = String(s ?? "").trim();
-    if (!t) throw new Error(`Falta ${campo}.`);
-    return t;
-  };
-  const datos = {
-    skuInterno: String(d.skuInterno ?? "").trim().toUpperCase() || null,
-    segmento: texto(d.segmento, "el segmento"),
-    marca: texto(d.marca, "la marca"),
-    producto: texto(d.producto, "el producto"),
-    presentacion: texto(d.presentacion, "la presentación"),
-    urlPuppis: urlOpcional(d.urlPuppis, /(^|\.)puppis\.com\.ar$/, "Puppis"),
-    urlMisPichos: urlOpcional(d.urlMisPichos, /(^|\.)mispichos\.com$/, "Mis Pichos"),
-    urlMercadoLibre: urlOpcional(d.urlMercadoLibre, /(^|\.)mercadolibre\.com\.ar$|(^|\.)mejorescompras\.com\.ar$/, "Mercado Libre"),
-    activo: !!d.activo,
-  };
-  if (datos.urlPuppis && !new URL(datos.urlPuppis).searchParams.get("skuId")) {
-    throw new Error("El link de Puppis tiene que llevar ?skuId= con la presentación (ej.: …/p?skuId=12345).");
-  }
-  if (datos.urlMisPichos && !new URL(datos.urlMisPichos).searchParams.get("talle")) {
-    throw new Error("El link de Mis Pichos tiene que llevar ?talle= con el tamaño (ej.: …-22?talle=399).");
-  }
-  if (datos.urlMercadoLibre && !/MLA\d{5,}/i.test(datos.urlMercadoLibre)) {
-    throw new Error("El link de Mercado Libre tiene que ser de una publicación de catálogo (…/p/MLA…).");
-  }
-
-  if (d.id) await prisma.vinculoPrecioMercado.update({ where: { id: d.id }, data: datos });
-  else await prisma.vinculoPrecioMercado.create({ data: datos });
-  revalidatePath("/scrapper/genera-informe/vinculos");
-}
-
-export async function eliminarVinculo(id: number) {
-  await requireAdmin();
-  await prisma.vinculoPrecioMercado.delete({ where: { id } });
-  revalidatePath("/scrapper/genera-informe/vinculos");
 }
