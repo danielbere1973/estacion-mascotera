@@ -1,6 +1,6 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
@@ -43,6 +43,7 @@ export type CambioPrecioTN = {
   variantId: number;
   precioNuevo: number;
   nombre: string; // para el log y el resultado
+  aplicarExclusion?: boolean; // "Aplicar a Exclusiones": tildarlo en Scrapper › Exclusiones si se publica bien
 };
 
 export type ResultadoCambioTN = {
@@ -89,7 +90,8 @@ export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Prom
         entidadId: productoLocal?.id ?? null,
         detalle: `Precio en Tiendanube (Scrapper): ${c.nombre}${actual.sku ? ` [${actual.sku}]` : ""} ${texto}`,
       });
-      resultados.push({ variantId: c.variantId, nombre: c.nombre, ok: true, detalle: texto });
+      const exclusion = c.aplicarExclusion ? await aplicarAExclusiones(actual.sku, Number(session.user.id), c.nombre) : "";
+      resultados.push({ variantId: c.variantId, nombre: c.nombre, ok: true, detalle: texto + exclusion });
     } catch (e) {
       resultados.push({
         variantId: c.variantId,
@@ -102,5 +104,45 @@ export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Prom
 
   // El catálogo mayorista guarda datos de Tiendanube por 10 minutos.
   updateTag(TAG_CACHE_TIENDANUBE);
+  if (cambios.some((c) => c.aplicarExclusion)) revalidatePath("/scrapper/exclusiones");
   return resultados;
+}
+
+const PROVEEDOR_HYM = 5;
+
+// "Aplicar a Exclusiones": tilda en Scrapper › Exclusiones los productos del catálogo HYM
+// vinculados a ese SKU interno (el de la variante publicada). Los que ya estaban tildados
+// conservan su fecha. Devuelve el texto que se agrega al resultado de la fila.
+async function aplicarAExclusiones(sku: string | null, usuarioId: number, nombre: string): Promise<string> {
+  if (!sku) return " · ⚠ sin SKU en Tiendanube: no se pudo aplicar a Exclusiones";
+  try {
+    const filas = await prisma.historialStockMayorista.findMany({
+      where: {
+        proveedorId: PROVEEDOR_HYM,
+        OR: [
+          { producto: { skuInterno: { equals: sku, mode: "insensitive" } } },
+          { skuInterno: { equals: sku, mode: "insensitive" } },
+        ],
+      },
+      select: { id: true, excluidoScrapper: true, codigoHym: true, sku: true, productoId: true },
+    });
+    if (!filas.length) return " · ⚠ no está en el catálogo de HYM: no se aplicó a Exclusiones";
+
+    const nuevas = filas.filter((f) => !f.excluidoScrapper);
+    if (!nuevas.length) return " · ya estaba en Exclusiones";
+    await prisma.historialStockMayorista.updateMany({
+      where: { id: { in: nuevas.map((f) => f.id) } },
+      data: { excluidoScrapper: true, excluidoScrapperDesde: new Date() },
+    });
+    await registrarLog(prisma, {
+      usuarioId,
+      accion: "ACTUALIZAR",
+      entidad: "PRODUCTO",
+      entidadId: nuevas[0].productoId,
+      detalle: `Scrapper › Exclusiones: ${nombre} [${sku}] [HYM ${nuevas.map((f) => f.codigoHym ?? f.sku).join(", ")}] excluido al impactar en Tiendanube (no se le cambia el precio)`,
+    });
+    return " · aplicado a Exclusiones";
+  } catch (e) {
+    return ` · ⚠ no se pudo aplicar a Exclusiones (${e instanceof Error ? e.message : "error"})`;
+  }
 }

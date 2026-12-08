@@ -25,9 +25,30 @@ export function AlertaPrecios() {
   const [resultado, setResultado] = useState<ResultadoAlerta | null>(null);
   // Filas tildadas (por índice): son las que se publican con "Impactar cambios en TN".
   const [tildadas, setTildadas] = useState<Set<number>>(new Set());
+  // "Aplicar a Exclusiones" (por índice, solo filas elegidas): al publicar el precio en TN,
+  // el producto queda tildado en Scrapper › Exclusiones.
+  const [aExcluir, setAExcluir] = useState<Set<number>>(new Set());
 
   function alternar(i: number) {
+    const quitar = tildadas.has(i);
     setTildadas((prev) => {
+      const sig = new Set(prev);
+      if (quitar) sig.delete(i);
+      else sig.add(i);
+      return sig;
+    });
+    // Si se deja de elegir la fila, tampoco se aplica a Exclusiones.
+    if (quitar) {
+      setAExcluir((prev) => {
+        const sig = new Set(prev);
+        sig.delete(i);
+        return sig;
+      });
+    }
+  }
+
+  function alternarExclusion(i: number) {
+    setAExcluir((prev) => {
       const sig = new Set(prev);
       if (sig.has(i)) sig.delete(i);
       else sig.add(i);
@@ -47,6 +68,7 @@ export function AlertaPrecios() {
     setArchivo(f.name);
     setResultado(null);
     setTildadas(new Set());
+    setAExcluir(new Set());
     setError(null);
     setCostos(null);
     setErrorCostos(null);
@@ -136,6 +158,12 @@ export function AlertaPrecios() {
                   <th className="whitespace-nowrap px-3 py-2 text-center text-xs font-semibold text-gray-600">
                     Elegir{tildadas.size > 0 && ` (${tildadas.size})`}
                   </th>
+                  <th
+                    title="Al publicar el precio en Tiendanube, el producto queda tildado en Scrapper › Exclusiones"
+                    className="whitespace-nowrap px-3 py-2 text-center text-xs font-semibold text-gray-600"
+                  >
+                    Aplicar a Exclusiones{aExcluir.size > 0 && ` (${aExcluir.size})`}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -147,7 +175,16 @@ export function AlertaPrecios() {
                   return (
                   <tr
                     key={i}
-                    className={tildadas.has(i) ? "bg-blue-50" : bajoCosto ? "bg-red-50 hover:bg-red-100/60" : "hover:bg-gray-50"}
+                    className={
+                      tildadas.has(i)
+                        ? "bg-blue-50"
+                        : bajoCosto
+                          ? "bg-red-50 hover:bg-red-100/60"
+                          : // Filas intercaladas (el rojo de "debajo del costo" tiene prioridad).
+                            i % 2 === 1
+                            ? "bg-gray-100 hover:bg-gray-200/70"
+                            : "bg-white hover:bg-gray-50"
+                    }
                   >
                     <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs text-gray-500">{f.sku ?? "—"}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-800">{f.producto}</td>
@@ -191,6 +228,17 @@ export function AlertaPrecios() {
                         className="h-4 w-4 cursor-pointer accent-blue-600"
                       />
                     </td>
+                    <td className="px-3 py-1.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={aExcluir.has(i)}
+                        onChange={() => alternarExclusion(i)}
+                        disabled={!tildadas.has(i)}
+                        title={tildadas.has(i) ? undefined : "Primero elegí la fila"}
+                        aria-label={`Aplicar a Exclusiones ${f.producto} ${f.presentacion}`}
+                        className="h-4 w-4 cursor-pointer accent-orange-500 disabled:cursor-not-allowed disabled:opacity-30"
+                      />
+                    </td>
                   </tr>
                   );
                 })}
@@ -199,7 +247,7 @@ export function AlertaPrecios() {
           </div>
           {/* Al cambiar el archivo o los tildes se vuelve a armar la revisión. */}
           <ImpactarTN
-            key={`${archivo}|${[...tildadas].sort((a, b) => a - b).join(",")}`}
+            key={`${archivo}|${[...tildadas].sort((a, b) => a - b).join(",")}|${[...aExcluir].sort((a, b) => a - b).join(",")}`}
             filas={resultado.filas.flatMap((f, i) =>
               tildadas.has(i)
                 ? [{
@@ -210,6 +258,7 @@ export function AlertaPrecios() {
                     tuPrecio: f.tuPrecio,
                     precioNuevo: precioConDescuento(f.tuPrecio, f.arribaDelMejor),
                     costo: costoDe(f.sku),
+                    aplicarExclusion: aExcluir.has(i),
                   }]
                 : []
             )}
