@@ -400,6 +400,9 @@ model HistorialStockMayorista {
   skuInterno           String?
   tipoProducto         String?
   activo               Boolean    @default(true)
+  // Scrapper › Exclusiones: el sync diario de HYM no le cambia los precios en Tiendanube
+  // (el stock y el vaciado por "Sin Stock" se siguen aplicando).
+  excluidoScrapper     Boolean    @default(false)
   producto             Producto?  @relation(fields: [productoId], references: [id])
   proveedor            Proveedor? @relation(fields: [proveedorId], references: [id])
 

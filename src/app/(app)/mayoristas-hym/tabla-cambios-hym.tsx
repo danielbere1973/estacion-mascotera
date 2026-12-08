@@ -165,6 +165,7 @@ export function TablaCambiosHym({
         <StatFiltro label="Sin SKU interno" valor={resultado.resumen.sinSkuInterno} cat="sinSkuInterno" filtro={filtro} onClick={toggleFiltro} />
         <StatFiltro label="Sin variante en TN" valor={resultado.resumen.sinVarianteTN} cat="sinVarianteTN" filtro={filtro} onClick={toggleFiltro} />
         <p>Sin cambio real (no se tocan): <span className="font-semibold text-gray-500">{resultado.resumen.sinCambioReal}</span></p>
+        <p>Excluidos del scrapper (precio sin cambiar): <span className="font-semibold text-gray-500">{resultado.resumen.excluidosScrapper ?? 0}</span></p>
       </div>
 
       <div className="flex flex-wrap gap-2">

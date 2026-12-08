@@ -29,6 +29,7 @@ type Resumen = {
   sinSkuInterno: number;
   sinVarianteTN: number;
   sinCambioReal: number;
+  excluidosScrapper?: number; // las corridas anteriores a Scrapper › Exclusiones no lo tienen
 };
 
 type ErrorAplicado = { sku: string; status: number; detalle: string };
@@ -75,6 +76,9 @@ export function DetalleCorrida({ corrida }: { corrida: SincronizacionHym }) {
             <p>Stock disponible: <span className="font-semibold">{resumen.stockDisponible}</span></p>
             <p>Sin SKU interno: <span className="font-semibold">{resumen.sinSkuInterno}</span></p>
             <p>Sin variante en TN: <span className="font-semibold">{resumen.sinVarianteTN}</span></p>
+            {resumen.excluidosScrapper !== undefined && (
+              <p>Excluidos del scrapper: <span className="font-semibold">{resumen.excluidosScrapper}</span></p>
+            )}
             <p>Excel actualizado: <span className="font-semibold">{corrida.excelActualizado ? "Sí" : "No"}</span></p>
           </div>
 

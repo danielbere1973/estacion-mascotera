@@ -106,6 +106,7 @@ export async function POST(req: NextRequest) {
     `- ${exitosos.length} cambios aplicados en Tiendanube (actualizaciones que impactaron en la Tienda)`,
     `- ${resultado.resumen.sinSkuInterno} sin SKU interno (estan en CSV de HyM pero no en el Excel)`,
     `- ${resultado.resumen.sinVarianteTN} sin variantes en TiendaNube (estan en CSV y en Excel pero faltan en TiendaNube)`,
+    `- Se encuentran excluidos del scrapper: ${resultado.resumen.excluidosScrapper ?? 0} productos (no se les cambia el precio en TiendaNube)`,
   ];
   if (errores.length > 0) {
     partes.push(`- ${errores.length} errores al aplicar: ${errores.map((e) => `${e.sku} (${e.status})`).join(", ")}`);
