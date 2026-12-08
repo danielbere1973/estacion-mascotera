@@ -19,7 +19,10 @@ export async function marcarExclusionScrapper(id: number, excluido: boolean) {
   });
   if (!fila) throw new Error("El producto no está en el catálogo de HYM.");
 
-  await prisma.historialStockMayorista.update({ where: { id }, data: { excluidoScrapper: excluido } });
+  await prisma.historialStockMayorista.update({
+    where: { id },
+    data: { excluidoScrapper: excluido, excluidoScrapperDesde: excluido ? new Date() : null },
+  });
 
   const nombre = [fila.nombre, fila.tamanios].filter(Boolean).join(" ");
   await registrarLog(prisma, {
