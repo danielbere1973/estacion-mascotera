@@ -61,6 +61,7 @@ type VariantePrecioTN = {
   sku: string | null;
   price: string | null;
   promotional_price: string | null;
+  stock?: number | null; // null = stock infinito
   values?: { es?: string }[];
 };
 
@@ -71,6 +72,7 @@ export type VarianteConPrecioTN = {
   nombre: string; // "Nombre de la publicación - valor1 - valor2"
   precio: number | null;
   precioPromocional: number | null;
+  stock?: number | null; // null = sin control de stock (infinito)
 };
 
 const aNumero = (v: string | null) => (v === null || v === "" ? null : Number(v));
@@ -112,6 +114,7 @@ export async function traerVariantesConPrecioTiendanube(storeId: string, accessT
           nombre: [p.name?.es?.trim() ?? "", ...valores].join(" - "),
           precio: aNumero(v.price),
           precioPromocional: aNumero(v.promotional_price),
+          stock: v.stock ?? null,
         });
       }
     }

@@ -413,6 +413,47 @@ model HistorialStockMayorista {
   @@index([proveedorId])
 }
 
+// Scrapper › Genera Informe: cada producto nuestro (por SKU de Tiendanube) con el link de la
+// misma presentación en cada competidor. Puppis lleva ?skuId= y Mis Pichos ?talle= para el tamaño.
+model VinculoPrecioMercado {
+  id                Int      @id @default(autoincrement())
+  skuInterno        String? // SKU de la variante en Tiendanube; null si todavía no tiene
+  segmento          String // Perro, Gato, Veterinario, Higiene, Snacks
+  marca             String
+  producto          String
+  presentacion      String // "7,5 kg", "12 x 85 g", "20 u"…
+  urlPuppis         String?
+  urlMisPichos      String?
+  urlMercadoLibre   String? // publicación de catálogo: https://www.mercadolibre.com.ar/p/MLA…
+  activo            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([marca])
+}
+
+// Autorización de la API de Mercado Libre (OAuth) para leer precios de catálogo en Genera Informe.
+// El refresh token de ML se usa una sola vez: cada renovación guarda el nuevo.
+model MercadoLibreConfig {
+  id           Int      @id @default(autoincrement())
+  userId       String   @unique // usuario de ML que autorizó
+  accessToken  String
+  refreshToken String
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// Cada informe generado: los precios leídos (para comparar con el próximo y detectar aumentos).
+model InformePreciosMercado {
+  id        Int      @id @default(autoincrement())
+  fecha     DateTime @default(now())
+  usuarioId Int?
+  filasJson Json // FilaInformeGuardada[]
+
+  @@index([fecha])
+}
+
 model SincronizacionHym {
   id               Int      @id @default(autoincrement())
   fecha            DateTime @default(now())
