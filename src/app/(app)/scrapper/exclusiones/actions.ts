@@ -21,9 +21,10 @@ export async function marcarExclusionScrapper(id: number, excluido: boolean) {
   });
   if (!fila) throw new Error("El producto no está en el catálogo de HYM.");
 
+  // Al destildar se conserva excluidoScrapperDesde: es la "Fecha Excluído" (última vez que se excluyó).
   await prisma.historialStockMayorista.update({
     where: { id },
-    data: { excluidoScrapper: excluido, excluidoScrapperDesde: excluido ? new Date() : null, excluidoScrapperHasta: null },
+    data: { excluidoScrapper: excluido, ...(excluido ? { excluidoScrapperDesde: new Date() } : {}), excluidoScrapperHasta: null },
   });
 
   const nombre = [fila.nombre, fila.tamanios].filter(Boolean).join(" ");

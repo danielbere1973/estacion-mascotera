@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { COLUMNAS_ALERTA, TITULO_ALERTA, type ResultadoAlerta } from "@/lib/scrapper/alerta-precios";
 import { EXTENSIONES_ACEPTADAS, leerAlertaDeArchivo } from "@/lib/scrapper/leer-archivo";
 import { ImpactarTN } from "./impactar-tn";
-import { costosPorSku } from "./actions";
+import { costosPorSku, registrarActividadInforme, type ActividadInforme } from "./actions";
+import { BotonLogActividades } from "./log-actividades";
+
+// Anota en el Log de Actividades sin frenar la pantalla (si falla, el informe sigue igual).
+const anotar = (a: ActividadInforme) => {
+  registrarActividadInforme(a).catch(() => {});
+};
 
 const pesos = (n: number | null) =>
   n === null ? "—" : `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
@@ -110,6 +116,7 @@ export function AlertaPrecios() {
 
   function limpiarInforme() {
     if (!window.confirm("¿Limpiar el informe? Se borra lo cargado en pantalla y lo tildado.")) return;
+    if (resultado) anotar({ tipo: "limpiar", archivo, productos: resultado.filas.length });
     setArchivo(null);
     setResultado(null);
     setTildadas(new Set());
@@ -139,6 +146,7 @@ export function AlertaPrecios() {
       }
       setResultado(r);
       cargarCostos(r);
+      anotar({ tipo: "cargar", archivo: f.name, productos: r.filas.length });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
     } finally {
@@ -153,16 +161,19 @@ export function AlertaPrecios() {
           <label htmlFor="archivo-scrapper" className="text-sm font-medium text-gray-700">
             Archivo del relevamiento (PDF, CSV o Excel)
           </label>
-          {(resultado || error) && (
-            <button
-              type="button"
-              onClick={limpiarInforme}
-              disabled={leyendo}
-              className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
-            >
-              Limpiar Informe
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <BotonLogActividades />
+            {(resultado || error) && (
+              <button
+                type="button"
+                onClick={limpiarInforme}
+                disabled={leyendo}
+                className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+              >
+                Limpiar Informe
+              </button>
+            )}
+          </div>
         </div>
         <input
           ref={inputArchivo}

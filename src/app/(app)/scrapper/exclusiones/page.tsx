@@ -44,6 +44,7 @@ export default async function ExclusionesPage() {
     activo: f.activo,
     excluido: f.excluidoScrapper,
     hasta: f.excluidoScrapperHasta ? f.excluidoScrapperHasta.toISOString().slice(0, 10) : null,
+    fechaExcluido: f.excluidoScrapperDesde ? f.excluidoScrapperDesde.toISOString() : null,
   }));
 
   // Cartel: rojo si algún producto lleva más de una semana excluido; si no, verde.

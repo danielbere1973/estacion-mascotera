@@ -26,7 +26,8 @@ export async function vencerExclusionesScrapper(): Promise<number> {
       excluidoScrapper: true,
       excluidoScrapperHasta: { lt: fechaIsoADate(hoyArgentinaIso()) },
     },
-    data: { excluidoScrapper: false, excluidoScrapperDesde: null, excluidoScrapperHasta: null },
+    // excluidoScrapperDesde se conserva: es la columna "Fecha Excluído" (última vez que se excluyó).
+    data: { excluidoScrapper: false, excluidoScrapperHasta: null },
   });
   return count;
 }
