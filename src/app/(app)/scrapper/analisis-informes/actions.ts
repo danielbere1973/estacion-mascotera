@@ -13,6 +13,58 @@ import {
   type VarianteConPrecioTN,
 } from "@/lib/tiendanube";
 
+// ---------- Log de Actividades de Analisis Informes ----------
+// Se guarda en el log general (LogActividad). Entran las entradas con este prefijo (cargar,
+// limpiar, publicar) y las que ya dejaba "Impactar cambios en TN": cada precio publicado y
+// cada producto que pasó a Exclusiones al publicar.
+const PREFIJO_LOG = "Scrapper › Analisis Informes:";
+const PREFIJO_PRECIO_TN = "Precio en Tiendanube (Scrapper):";
+const SUFIJO_EXCLUSION = "excluido al impactar en Tiendanube (no se le cambia el precio)";
+
+export type ActividadInforme =
+  | { tipo: "cargar"; archivo: string; productos: number }
+  | { tipo: "limpiar"; archivo: string | null; productos: number };
+
+export async function registrarActividadInforme(a: ActividadInforme) {
+  const session = await requireAdmin();
+  const archivo = String(a.archivo ?? "").slice(0, 200) || "sin nombre";
+  const productos = Number.isInteger(a.productos) ? a.productos : 0;
+  const detalle =
+    a.tipo === "cargar"
+      ? `${PREFIJO_LOG} cargó el informe "${archivo}" (${productos} productos)`
+      : `${PREFIJO_LOG} limpió el informe "${archivo}" (${productos} productos)`;
+  await registrarLog(prisma, {
+    usuarioId: Number(session.user.id),
+    accion: a.tipo === "cargar" ? "CREAR" : "ELIMINAR",
+    entidad: "PRODUCTO",
+    detalle,
+  });
+}
+
+export type EntradaLogInforme = { id: number; fecha: string; usuario: string; detalle: string };
+
+export async function listarLogAnalisisInformes(): Promise<EntradaLogInforme[]> {
+  await requireAdmin();
+  const logs = await prisma.logActividad.findMany({
+    where: {
+      OR: [
+        { detalle: { startsWith: PREFIJO_LOG } },
+        { detalle: { startsWith: PREFIJO_PRECIO_TN } },
+        { detalle: { endsWith: SUFIJO_EXCLUSION } },
+      ],
+    },
+    orderBy: { id: "desc" },
+    take: 200,
+    select: { id: true, fecha: true, detalle: true, usuario: { select: { nombre: true, apellido: true } } },
+  });
+  return logs.map((l) => ({
+    id: l.id,
+    fecha: l.fecha.toISOString(),
+    usuario: `${l.usuario.nombre} ${l.usuario.apellido}`.trim(),
+    detalle: (l.detalle ?? "").replace(PREFIJO_LOG, "").trim(),
+  }));
+}
+
 async function configTiendanube() {
   const config = await prisma.tiendanubeConfig.findFirst({ orderBy: { updatedAt: "desc" } });
   if (!config) throw new Error("Tiendanube no está conectada.");
@@ -89,7 +141,7 @@ export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Prom
         accion: "ACTUALIZAR",
         entidad: "PRODUCTO",
         entidadId: productoLocal?.id ?? null,
-        detalle: `Precio en Tiendanube (Scrapper): ${c.nombre}${actual.sku ? ` [${actual.sku}]` : ""} ${texto}`,
+        detalle: `${PREFIJO_PRECIO_TN} ${c.nombre}${actual.sku ? ` [${actual.sku}]` : ""} ${texto}`,
       });
       const exclusion = c.aplicarExclusion ? await aplicarAExclusiones(actual.sku, Number(session.user.id), c.nombre) : "";
       resultados.push({ variantId: c.variantId, nombre: c.nombre, ok: true, detalle: texto + exclusion });
@@ -102,6 +154,16 @@ export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Prom
       });
     }
   }
+
+  const publicados = resultados.filter((r) => r.ok).length;
+  await registrarLog(prisma, {
+    usuarioId: Number(session.user.id),
+    accion: "ACTUALIZAR",
+    entidad: "PRODUCTO",
+    detalle: `${PREFIJO_LOG} publicados ${publicados} de ${resultados.length} precios en Tiendanube${
+      publicados < resultados.length ? ` (${resultados.length - publicados} con error)` : ""
+    }`,
+  });
 
   // El catálogo mayorista guarda datos de Tiendanube por 10 minutos.
   updateTag(TAG_CACHE_TIENDANUBE);
@@ -143,7 +205,7 @@ async function aplicarAExclusiones(sku: string | null, usuarioId: number, nombre
       accion: "ACTUALIZAR",
       entidad: "PRODUCTO",
       entidadId: nuevas[0].productoId,
-      detalle: `Scrapper › Exclusiones: ${nombre} [${sku}] [HYM ${nuevas.map((f) => f.codigoHym ?? f.sku).join(", ")}] excluido al impactar en Tiendanube (no se le cambia el precio)`,
+      detalle: `Scrapper › Exclusiones: ${nombre} [${sku}] [HYM ${nuevas.map((f) => f.codigoHym ?? f.sku).join(", ")}] ${SUFIJO_EXCLUSION}`,
     });
     return " · aplicado a Exclusiones";
   } catch (e) {

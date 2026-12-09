@@ -12,7 +12,16 @@ export type ProductoCatalogoHym = {
   activo: boolean; // false: ya no viene en el CSV de HYM (se muestra solo si está tildado)
   excluido: boolean;
   hasta: string | null; // último día de la exclusión ("aaaa-mm-dd"); null = "Eterno"
+  fechaExcluido: string | null; // ISO: última vez que se tildó (no se edita; se conserva al destildar)
 };
+
+const formatoFecha = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+const fechaCorta = (iso: string | null) => (iso ? formatoFecha.format(new Date(iso)) : null);
 
 // Sin tildes ni mayúsculas, para que "pate" encuentre "Paté".
 const normalizar = (t: string) =>
@@ -84,6 +93,8 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   // Cambios ya guardados o en curso (por id), encima de lo que vino del servidor.
   const [marcas, setMarcas] = useState<Record<number, boolean>>({});
   const [hastas, setHastas] = useState<Record<number, string | null>>({});
+  // "Fecha Excluído" de los que se tildan en esta pantalla (el servidor guarda la misma).
+  const [fechas, setFechas] = useState<Record<number, string | null>>({});
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
@@ -101,6 +112,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   }, [productos, busqueda, soloExcluidos, marcas]);
 
   const hastaDe = (p: ProductoCatalogoHym) => (p.id in hastas ? hastas[p.id] : p.hasta);
+  const fechaExcluidoDe = (p: ProductoCatalogoHym) => (p.id in fechas ? fechas[p.id] : p.fechaExcluido);
 
   // Guarda un cambio con la UI optimista: si falla, vuelve atrás y muestra el error.
   async function guardar(p: ProductoCatalogoHym, aplicar: () => void, deshacer: () => void, accion: () => Promise<void>) {
@@ -125,16 +137,19 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   function alternar(p: ProductoCatalogoHym) {
     const nuevo = !excluidoDe(p);
     const hastaAnterior = hastaDe(p);
-    // Al tildar o destildar, la fecha vuelve a "Eterno".
+    const fechaAnterior = fechaExcluidoDe(p);
+    // Al tildar o destildar, la fecha vuelve a "Eterno". Al tildar, "Fecha Excluído" pasa a hoy.
     return guardar(
       p,
       () => {
         setMarcas((m) => ({ ...m, [p.id]: nuevo }));
         setHastas((h) => ({ ...h, [p.id]: null }));
+        if (nuevo) setFechas((f) => ({ ...f, [p.id]: new Date().toISOString() }));
       },
       () => {
         setMarcas((m) => ({ ...m, [p.id]: !nuevo }));
         setHastas((h) => ({ ...h, [p.id]: hastaAnterior }));
+        setFechas((f) => ({ ...f, [p.id]: fechaAnterior }));
       },
       () => marcarExclusionScrapper(p.id, nuevo),
     );
@@ -184,11 +199,15 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
               <th className="hidden px-3 py-2 sm:table-cell">Tamaño</th>
               <th className="hidden px-3 py-2 sm:table-cell">SKU interno</th>
               <th className="px-3 py-2">Hasta</th>
+              <th className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title="Última vez que se excluyó el producto">
+                Fecha Excluído
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {visibles.map((p, i) => {
               const excluido = excluidoDe(p);
+              const fechaExcluido = fechaCorta(fechaExcluidoDe(p));
               return (
                 // Filas intercaladas blanco / gris; las excluidas van en naranja.
                 <tr key={p.id} className={excluido ? "bg-orange-50" : i % 2 === 1 ? "bg-gray-100" : "bg-white"}>
@@ -212,7 +231,9 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                     )}
                     {/* En el celular, los datos de las columnas ocultas van debajo del nombre. */}
                     <span className="block text-xs text-gray-500 sm:hidden">
-                      {[p.tamanio, `HYM ${p.codigo}`, p.skuInterno].filter(Boolean).join(" · ")}
+                      {[p.tamanio, `HYM ${p.codigo}`, p.skuInterno, fechaExcluido && `Excluído ${fechaExcluido}`]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </td>
                   <td className="hidden px-3 py-2 text-gray-600 sm:table-cell">{p.tamanio ?? "—"}</td>
@@ -230,12 +251,15 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                       <span className="text-gray-400">—</span>
                     )}
                   </td>
+                  <td className="hidden whitespace-nowrap px-3 py-2 tabular-nums text-gray-600 sm:table-cell">
+                    {fechaExcluido ?? <span className="text-gray-400">—</span>}
+                  </td>
                 </tr>
               );
             })}
             {visibles.length === 0 && (
               <tr>
-                <td colSpan={6}className="px-3 py-6 text-center text-gray-500">
+                <td colSpan={7} className="px-3 py-6 text-center text-gray-500">
                   No hay productos que coincidan con la búsqueda.
                 </td>
               </tr>
