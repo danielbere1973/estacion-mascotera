@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { COLUMNAS_ALERTA, TITULO_ALERTA, type ResultadoAlerta } from "@/lib/scrapper/alerta-precios";
 import { EXTENSIONES_ACEPTADAS, leerAlertaDeArchivo } from "@/lib/scrapper/leer-archivo";
 import { ImpactarTN } from "./impactar-tn";
@@ -20,14 +20,31 @@ const precioConDescuento = (precio: number | null, arriba: number | null) =>
 const rentabilidadSobreCosto = (precio: number | null, costo: number | null) =>
   precio === null || costo === null || costo <= 0 ? null : ((precio - costo) / costo) * 100;
 
+// El informe cargado (y lo tildado) se guarda en este navegador para que no se pierda al
+// ir a otra pantalla; solo se borra con "Limpiar Informe" o al cargar otro archivo.
+const CLAVE_STORAGE = "scrapper-analisis-informe";
+type InformeGuardado = { archivo: string | null; resultado: ResultadoAlerta; tildadas: number[]; aExcluir: number[] };
+
+function leerGuardado(): InformeGuardado | null {
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE_STORAGE) ?? "null");
+    return g && Array.isArray(g.resultado?.filas) && g.resultado.filas.length ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+// Se usa sin render en el servidor (ver alerta-precios-cliente.tsx): así puede arrancar
+// directamente con el informe guardado en el navegador.
 export function AlertaPrecios() {
-  const [archivo, setArchivo] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<ResultadoAlerta | null>(null);
+  const [guardado] = useState(leerGuardado);
+  const [archivo, setArchivo] = useState<string | null>(guardado?.archivo ?? null);
+  const [resultado, setResultado] = useState<ResultadoAlerta | null>(guardado?.resultado ?? null);
   // Filas tildadas (por índice): son las que se publican con "Impactar cambios en TN".
-  const [tildadas, setTildadas] = useState<Set<number>>(new Set());
+  const [tildadas, setTildadas] = useState<Set<number>>(() => new Set(guardado?.tildadas));
   // "Aplicar a Exclusiones" (por índice, solo filas elegidas): al publicar el precio en TN,
   // el producto queda tildado en Scrapper › Exclusiones.
-  const [aExcluir, setAExcluir] = useState<Set<number>>(new Set());
+  const [aExcluir, setAExcluir] = useState<Set<number>>(() => new Set(guardado?.aExcluir));
 
   function alternar(i: number) {
     const quitar = tildadas.has(i);
@@ -61,6 +78,47 @@ export function AlertaPrecios() {
   const [costos, setCostos] = useState<Record<string, number> | null>(null);
   const [errorCostos, setErrorCostos] = useState<string | null>(null);
   const costoDe = (sku: string | null) => (sku && costos ? costos[sku.toUpperCase()] ?? null : null);
+  const inputArchivo = useRef<HTMLInputElement>(null);
+
+  function cargarCostos(r: ResultadoAlerta) {
+    costosPorSku(r.filas.flatMap((x) => (x.sku ? [x.sku] : [])))
+      .then(setCostos)
+      .catch((e) => {
+        setCostos({});
+        setErrorCostos(e instanceof Error ? e.message : "No se pudieron traer los costos.");
+      });
+  }
+
+  // Al volver a la pantalla, recupera el informe guardado (los costos se vuelven a buscar).
+  useEffect(() => {
+    if (guardado) cargarCostos(guardado.resultado);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Copia lo que está en pantalla al navegador (mientras se lee un archivo nuevo, no se toca).
+  useEffect(() => {
+    if (leyendo) return;
+    try {
+      if (resultado) {
+        const g: InformeGuardado = { archivo, resultado, tildadas: [...tildadas], aExcluir: [...aExcluir] };
+        localStorage.setItem(CLAVE_STORAGE, JSON.stringify(g));
+      } else {
+        localStorage.removeItem(CLAVE_STORAGE);
+      }
+    } catch {}
+  }, [leyendo, archivo, resultado, tildadas, aExcluir]);
+
+  function limpiarInforme() {
+    if (!window.confirm("¿Limpiar el informe? Se borra lo cargado en pantalla y lo tildado.")) return;
+    setArchivo(null);
+    setResultado(null);
+    setTildadas(new Set());
+    setAExcluir(new Set());
+    setError(null);
+    setCostos(null);
+    setErrorCostos(null);
+    if (inputArchivo.current) inputArchivo.current.value = "";
+  }
 
   async function onArchivo(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -80,12 +138,7 @@ export function AlertaPrecios() {
         return;
       }
       setResultado(r);
-      costosPorSku(r.filas.flatMap((x) => (x.sku ? [x.sku] : [])))
-        .then(setCostos)
-        .catch((e) => {
-          setCostos({});
-          setErrorCostos(e instanceof Error ? e.message : "No se pudieron traer los costos.");
-        });
+      cargarCostos(r);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
     } finally {
@@ -96,10 +149,23 @@ export function AlertaPrecios() {
   return (
     <div className="space-y-4">
       <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-4">
-        <label htmlFor="archivo-scrapper" className="text-sm font-medium text-gray-700">
-          Archivo del relevamiento (PDF, CSV o Excel)
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="archivo-scrapper" className="text-sm font-medium text-gray-700">
+            Archivo del relevamiento (PDF, CSV o Excel)
+          </label>
+          {(resultado || error) && (
+            <button
+              type="button"
+              onClick={limpiarInforme}
+              disabled={leyendo}
+              className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+            >
+              Limpiar Informe
+            </button>
+          )}
+        </div>
         <input
+          ref={inputArchivo}
           id="archivo-scrapper"
           type="file"
           accept={EXTENSIONES_ACEPTADAS}
@@ -107,7 +173,10 @@ export function AlertaPrecios() {
           disabled={leyendo}
           className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-blue-700 disabled:opacity-50"
         />
-        <p className="text-xs text-gray-400">El archivo se lee en tu navegador; no se guarda en el sistema.</p>
+        <p className="text-xs text-gray-400">
+          El archivo se lee en tu navegador; no se guarda en el sistema. El informe queda en pantalla hasta que
+          tocás “Limpiar Informe”.
+        </p>
         {leyendo && <p className="text-sm text-gray-500">Leyendo {archivo}…</p>}
         {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
