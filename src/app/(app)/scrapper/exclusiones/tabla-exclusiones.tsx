@@ -1,7 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { fijarHastaExclusionScrapper, marcarExclusionScrapper } from "./actions";
+import { useEffect, useMemo, useState } from "react";
+import {
+  fijarHastaExclusionScrapper,
+  marcarExclusionScrapper,
+  preciosPublicadosPorSku,
+  type PrecioPublicado,
+} from "./actions";
+
+const pesos = (n: number) => `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
 
 export type ProductoCatalogoHym = {
   id: number;
@@ -97,6 +104,18 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   const [fechas, setFechas] = useState<Record<number, string | null>>({});
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  // "Precio hoy publicado" por SKU interno (null mientras se lee Tiendanube).
+  const [precios, setPrecios] = useState<Record<string, PrecioPublicado> | null>(null);
+  const [errorPrecios, setErrorPrecios] = useState<string | null>(null);
+
+  useEffect(() => {
+    preciosPublicadosPorSku()
+      .then(setPrecios)
+      .catch((e) => {
+        setPrecios({});
+        setErrorPrecios(e instanceof Error ? e.message : "No se pudieron leer los precios de Tiendanube.");
+      });
+  }, []);
 
   const excluidoDe = (p: ProductoCatalogoHym) => marcas[p.id] ?? p.excluido;
   const totalExcluidos = productos.filter(excluidoDe).length;
@@ -188,16 +207,25 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
       </div>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {errorPrecios && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Precio hoy publicado: {errorPrecios}</p>
+      )}
 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-xs text-gray-500">
             <tr>
               <th className="w-16 px-3 py-2 text-center">Excluir</th>
+              <th className="hidden px-3 py-2 sm:table-cell">SKU interno</th>
               <th className="hidden px-3 py-2 sm:table-cell">Código HYM</th>
               <th className="px-3 py-2">Producto</th>
               <th className="hidden px-3 py-2 sm:table-cell">Tamaño</th>
-              <th className="hidden px-3 py-2 sm:table-cell">SKU interno</th>
+              <th
+                className="hidden whitespace-nowrap px-3 py-2 text-right sm:table-cell"
+                title="Precio que se ve hoy en la tienda (el promocional si está en oferta)"
+              >
+                Precio hoy publicado
+              </th>
               <th className="px-3 py-2">Hasta</th>
               <th className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title="Última vez que se excluyó el producto">
                 Fecha Excluído
@@ -208,6 +236,8 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
             {visibles.map((p, i) => {
               const excluido = excluidoDe(p);
               const fechaExcluido = fechaCorta(fechaExcluidoDe(p));
+              const publicado = p.skuInterno && precios ? precios[p.skuInterno.toUpperCase()] ?? null : null;
+              const textoPublicado = publicado ? `${pesos(publicado.precio)}${publicado.oferta ? " (oferta)" : ""}` : null;
               return (
                 // Filas intercaladas blanco / gris; las excluidas van en naranja.
                 <tr key={p.id} className={excluido ? "bg-orange-50" : i % 2 === 1 ? "bg-gray-100" : "bg-white"}>
@@ -221,6 +251,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                       aria-label={`Excluir ${p.nombre}`}
                     />
                   </td>
+                  <td className="hidden px-3 py-2 text-gray-600 sm:table-cell">{p.skuInterno ?? "—"}</td>
                   <td className="hidden px-3 py-2 font-mono text-xs text-gray-600 sm:table-cell">{p.codigo}</td>
                   <td className="px-3 py-2">
                     <span className="text-gray-900">{p.nombre}</span>
@@ -231,13 +262,35 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                     )}
                     {/* En el celular, los datos de las columnas ocultas van debajo del nombre. */}
                     <span className="block text-xs text-gray-500 sm:hidden">
-                      {[p.tamanio, `HYM ${p.codigo}`, p.skuInterno, fechaExcluido && `Excluído ${fechaExcluido}`]
+                      {[
+                        p.skuInterno,
+                        `HYM ${p.codigo}`,
+                        p.tamanio,
+                        textoPublicado && `Publicado ${textoPublicado}`,
+                        fechaExcluido && `Excluído ${fechaExcluido}`,
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
                   </td>
                   <td className="hidden px-3 py-2 text-gray-600 sm:table-cell">{p.tamanio ?? "—"}</td>
-                  <td className="hidden px-3 py-2 text-gray-600 sm:table-cell">{p.skuInterno ?? "—"}</td>
+                  <td className="hidden whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-800 sm:table-cell">
+                    {precios === null ? (
+                      <span className="text-gray-300">…</span>
+                    ) : publicado ? (
+                      <>
+                        {pesos(publicado.precio)}
+                        {publicado.oferta && <span className="block text-xs text-gray-400">oferta</span>}
+                      </>
+                    ) : (
+                      <span
+                        className="text-gray-400"
+                        title={p.skuInterno ? "Ese SKU no está publicado en Tiendanube" : "Sin SKU interno"}
+                      >
+                        —
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2">
                     {excluido ? (
                       <CeldaHasta
@@ -259,7 +312,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
             })}
             {visibles.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-gray-500">
+                <td colSpan={8} className="px-3 py-6 text-center text-gray-500">
                   No hay productos que coincidan con la búsqueda.
                 </td>
               </tr>

@@ -3,6 +3,9 @@ import { vencerExclusionesScrapper, hoyArgentinaIso } from "@/lib/exclusiones-sc
 import { TablaExclusiones, type ProductoCatalogoHym } from "./tabla-exclusiones";
 
 const PROVEEDOR_HYM = 5;
+
+// "Precio hoy publicado" lee todo el catálogo de Tiendanube: puede tardar.
+export const maxDuration = 60;
 const UNA_SEMANA_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Fuera del componente: la fecha de corte se calcula en cada request (la página lee la base).
