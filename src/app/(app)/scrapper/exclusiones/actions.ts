@@ -5,8 +5,29 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
 import { fechaIsoADate, hoyArgentinaIso } from "@/lib/exclusiones-scrapper";
+import { traerVariantesConPrecioTiendanube } from "@/lib/tiendanube";
 
 const PROVEEDOR_HYM = 5;
+
+export type PrecioPublicado = { precio: number; oferta: boolean };
+
+// Columna "Precio hoy publicado": el precio que se ve hoy en la tienda (el promocional si
+// está en oferta) por SKU interno, en mayúsculas. Se lee al momento de Tiendanube (sin
+// caché); la pantalla lo pide después de cargar porque traer el catálogo tarda unos segundos.
+export async function preciosPublicadosPorSku(): Promise<Record<string, PrecioPublicado>> {
+  await requireAdmin();
+  const config = await prisma.tiendanubeConfig.findFirst({ orderBy: { updatedAt: "desc" } });
+  if (!config) throw new Error("Tiendanube no está conectada.");
+  const variantes = await traerVariantesConPrecioTiendanube(config.storeId, config.accessToken);
+  const precios: Record<string, PrecioPublicado> = {};
+  for (const v of variantes) {
+    const sku = v.sku?.toUpperCase();
+    const precio = v.precioPromocional ?? v.precio;
+    if (!sku || precio === null || sku in precios) continue;
+    precios[sku] = { precio, oferta: v.precioPromocional !== null };
+  }
+  return precios;
+}
 
 // Tilda o destilda un producto del catálogo HYM en Scrapper › Exclusiones. Los tildados
 // conservan su precio en Tiendanube cuando corre el sync diario de HYM. Al tildarlo
