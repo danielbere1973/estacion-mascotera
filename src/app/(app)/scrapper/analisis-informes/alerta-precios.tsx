@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { COLUMNAS_ALERTA, TITULO_ALERTA, type ResultadoAlerta } from "@/lib/scrapper/alerta-precios";
 import { EXTENSIONES_ACEPTADAS, leerAlertaDeArchivo } from "@/lib/scrapper/leer-archivo";
 import { ImpactarTN } from "./impactar-tn";
@@ -11,6 +11,13 @@ import { BotonLogActividades } from "./log-actividades";
 const anotar = (a: ActividadInforme) => {
   registrarActividadInforme(a).catch(() => {});
 };
+
+// Sin tildes ni mayúsculas, para que "pate" encuentre "Paté" (igual que en Exclusiones).
+const normalizar = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
 
 const pesos = (n: number | null) =>
   n === null ? "—" : `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
@@ -85,6 +92,18 @@ export function AlertaPrecios() {
   const [errorCostos, setErrorCostos] = useState<string | null>(null);
   const costoDe = (sku: string | null) => (sku && costos ? costos[sku.toUpperCase()] ?? null : null);
   const inputArchivo = useRef<HTMLInputElement>(null);
+  const [busqueda, setBusqueda] = useState("");
+  const [soloElegidos, setSoloElegidos] = useState(false);
+
+  // Filas que se ven según el buscador; cada una conserva su índice original (es la clave de los tildes).
+  const visibles = useMemo(() => {
+    const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
+    return (resultado?.filas ?? []).flatMap((f, i) => {
+      if (soloElegidos && !tildadas.has(i)) return [];
+      const texto = normalizar([f.sku, f.producto, f.presentacion].filter(Boolean).join(" "));
+      return palabras.every((w) => texto.includes(w)) ? [{ f, i }] : [];
+    });
+  }, [resultado, busqueda, soloElegidos, tildadas]);
 
   function cargarCostos(r: ResultadoAlerta) {
     costosPorSku(r.filas.flatMap((x) => (x.sku ? [x.sku] : [])))
@@ -124,6 +143,8 @@ export function AlertaPrecios() {
     setError(null);
     setCostos(null);
     setErrorCostos(null);
+    setBusqueda("");
+    setSoloElegidos(false);
     if (inputArchivo.current) inputArchivo.current.value = "";
   }
 
@@ -137,6 +158,8 @@ export function AlertaPrecios() {
     setError(null);
     setCostos(null);
     setErrorCostos(null);
+    setBusqueda("");
+    setSoloElegidos(false);
     setLeyendo(true);
     try {
       const r = await leerAlertaDeArchivo(f);
@@ -202,6 +225,26 @@ export function AlertaPrecios() {
             <p className="text-xs text-gray-400">{archivo}</p>
             {errorCostos && <p className="text-xs text-red-600">Mayorista: {errorCostos}</p>}
           </div>
+          {/* Buscador, como en Exclusiones: filtra lo que se ve; lo tildado se mantiene aunque quede oculto. */}
+          <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+            <input
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por SKU, producto o presentación…"
+              aria-label="Buscar productos del informe"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={soloElegidos} onChange={(e) => setSoloElegidos(e.target.checked)} />
+                Ver solo los elegidos
+              </label>
+              <span>
+                {visibles.length} de {resultado.filas.length} productos · <b>{tildadas.size}</b> elegidos
+              </span>
+            </div>
+          </div>
           <div className="max-h-[60dvh] overflow-auto rounded-lg border border-gray-100">
             <table className="min-w-full text-sm">
               <thead className="sticky top-0 z-10 bg-gray-50">
@@ -247,7 +290,7 @@ export function AlertaPrecios() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {resultado.filas.map((f, i) => {
+                {visibles.map(({ f, i }, n) => {
                   const costo = costoDe(f.sku);
                   const nuevo = precioConDescuento(f.tuPrecio, f.arribaDelMejor);
                   const bajoCosto = costo !== null && nuevo !== null && nuevo < costo;
@@ -261,7 +304,7 @@ export function AlertaPrecios() {
                         : bajoCosto
                           ? "bg-red-100 hover:bg-red-200/70"
                           : // Filas intercaladas (el rojo de "debajo del costo" tiene prioridad).
-                            i % 2 === 1
+                            n % 2 === 1
                             ? "bg-gray-100 hover:bg-gray-200/70"
                             : "bg-white hover:bg-gray-50"
                     }
@@ -322,6 +365,13 @@ export function AlertaPrecios() {
                   </tr>
                   );
                 })}
+                {visibles.length === 0 && (
+                  <tr>
+                    <td colSpan={COLUMNAS_ALERTA.length + 5} className="px-3 py-6 text-center text-gray-500">
+                      No hay productos que coincidan con la búsqueda.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
