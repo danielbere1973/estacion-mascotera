@@ -40,7 +40,12 @@ export default async function GeneraInformePage({ searchParams }: { searchParams
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-xl font-semibold text-gray-900">Genera Informe</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-semibold text-gray-900">Genera Informe</h1>
+          <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+            🚧 En construcción
+          </span>
+        </div>
         <Link
           href="/scrapper/genera-informe/vinculos"
           className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
