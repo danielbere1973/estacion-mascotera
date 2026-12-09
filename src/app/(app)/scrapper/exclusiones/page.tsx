@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { vencerExclusionesScrapper, hoyArgentinaIso } from "@/lib/exclusiones-scrapper";
 import { TablaExclusiones, type ProductoCatalogoHym } from "./tabla-exclusiones";
 
 const PROVEEDOR_HYM = 5;
@@ -13,7 +14,10 @@ function haceUnaSemana() {
 // el sync diario de HYM no les cambia el precio en Tiendanube (sí el stock, y si HYM
 // los marca "Sin Stock" se les vacían los precios como al resto).
 // El acceso (solo administradores) lo controla el layout de /scrapper.
+// Cada exclusión vale hasta la fecha de la columna "Hasta" (o "Eterno"); desde el día
+// siguiente se destilda sola.
 export default async function ExclusionesPage() {
+  await vencerExclusionesScrapper();
   const filas = await prisma.historialStockMayorista.findMany({
     where: { proveedorId: PROVEEDOR_HYM, OR: [{ activo: true }, { excluidoScrapper: true }] },
     select: {
@@ -25,6 +29,7 @@ export default async function ExclusionesPage() {
       activo: true,
       excluidoScrapper: true,
       excluidoScrapperDesde: true,
+      excluidoScrapperHasta: true,
       producto: { select: { skuInterno: true } },
     },
     orderBy: [{ nombre: "asc" }, { tamanios: "asc" }],
@@ -38,6 +43,7 @@ export default async function ExclusionesPage() {
     skuInterno: f.producto?.skuInterno ?? null,
     activo: f.activo,
     excluido: f.excluidoScrapper,
+    hasta: f.excluidoScrapperHasta ? f.excluidoScrapperHasta.toISOString().slice(0, 10) : null,
   }));
 
   // Cartel: rojo si algún producto lleva más de una semana excluido; si no, verde.
@@ -54,7 +60,8 @@ export default async function ExclusionesPage() {
           <h1 className="text-xl font-semibold text-gray-900">Exclusiones</h1>
           <p className="mt-1 text-sm text-gray-600">
             A los productos tildados el scrapper diario de HYM no les cambia el precio en Tiendanube. El stock se sigue
-            actualizando y, si HYM los marca &quot;Sin Stock&quot;, se les vacían los precios como al resto.
+            actualizando y, si HYM los marca &quot;Sin Stock&quot;, se les vacían los precios como al resto. En &quot;Hasta&quot; se elige el último día de la exclusión (desde
+            el día siguiente se destilda sola) o &quot;Eterno&quot; para que no venza.
           </p>
         </div>
         <p
@@ -70,7 +77,7 @@ export default async function ExclusionesPage() {
               : "Sin exclusiones"}
         </p>
       </div>
-      <TablaExclusiones productos={productos} />
+      <TablaExclusiones productos={productos} hoy={hoyArgentinaIso()} />
     </div>
   );
 }

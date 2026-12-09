@@ -3,6 +3,7 @@ import { parsearCSV, corregirEncoding } from "@/lib/csv";
 import { prisma } from "@/lib/prisma";
 import { calcularMargenPorPeso, calificaParaMargenPorPeso } from "@/lib/margen-productos";
 import { normalizarSku } from "@/lib/importar-costos-mayorista";
+import { vencerExclusionesScrapper } from "@/lib/exclusiones-scrapper";
 
 const PROVEEDOR_HYM = 5;
 
@@ -156,6 +157,8 @@ export async function calcularCambiosHym(
   });
   const productoDbPorSkuInterno = new Map(productosDb.map((p) => [p.skuInterno.toUpperCase(), p]));
 
+  // Antes de leerlas se destildan las exclusiones cuya fecha "Hasta" ya pasó (las "Eterno" no vencen).
+  await vencerExclusionesScrapper();
   // El catálogo guarda el SKU normalizado (como lo importa importarCostosMayoristaCore).
   const tildados = await prisma.historialStockMayorista.findMany({
     where: { proveedorId: PROVEEDOR_HYM, excluidoScrapper: true },
