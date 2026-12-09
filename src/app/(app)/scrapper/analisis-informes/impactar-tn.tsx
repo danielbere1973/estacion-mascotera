@@ -94,8 +94,11 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+    // "contents": sin caja propia, así la barra del botón puede quedar fija sobre toda la tarjeta del informe.
+    <div className="contents">
+      {/* Pegada abajo de la pantalla: el botón se ve sin bajar hasta el final de la tabla.
+          -bottom-6 compensa el py-6 del <main> (sticky se pega al borde interno del padding). */}
+      <div className="sticky -bottom-6 z-20 -mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur">
         {!filas.length && <p className="text-xs text-gray-400">Tildá los productos que querés cambiar.</p>}
         <button
           type="button"
@@ -106,10 +109,10 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
           {cargando ? "Buscando en Tiendanube…" : `Impactar cambios en TN${filas.length ? ` (${filas.length})` : ""}`}
         </button>
       </div>
-      {error && <p className="text-right text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-3 text-right text-sm text-red-600">{error}</p>}
 
       {variantes && (
-        <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+        <div className="mt-3 space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
           <div>
             <h3 className="text-sm font-semibold text-gray-800">Revisá a qué producto de la tienda va cada precio</h3>
             <p className="text-xs text-gray-500">
@@ -214,7 +217,7 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
       )}
 
       {resultados && (
-        <div className="space-y-1 rounded-lg border border-gray-200 bg-white p-3 text-sm">
+        <div className="mt-3 space-y-1 rounded-lg border border-gray-200 bg-white p-3 text-sm">
           <p className="font-semibold text-gray-800">
             Publicados {resultados.filter((r) => r.ok).length} de {resultados.length}
           </p>

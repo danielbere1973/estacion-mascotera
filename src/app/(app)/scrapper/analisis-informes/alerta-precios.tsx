@@ -251,13 +251,13 @@ export function AlertaPrecios() {
             </div>
           </div>
           <div className="max-h-[60dvh] overflow-auto rounded-lg border border-gray-100">
-            <table className="min-w-full text-sm">
+            <table className="w-full text-xs">
               <thead className="sticky top-0 z-10 bg-gray-50">
                 <tr>
                   {COLUMNAS_ALERTA.flatMap((c, i) => [
                     <th
                       key={c}
-                      className={`whitespace-nowrap px-3 py-2 text-xs font-semibold text-gray-600 ${i < 3 || c === "Más barato en" ? "text-left" : "text-right"}`}
+                      className={`px-1 py-1.5 align-bottom font-semibold leading-tight text-gray-600 ${i < 3 || c === "Más barato en" ? "text-left" : "text-right"}`}
                     >
                       {c}
                     </th>,
@@ -267,30 +267,30 @@ export function AlertaPrecios() {
                           <th
                             key="mayorista"
                             title="Precio de costo cargado en el sistema para ese SKU"
-                            className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600"
+                            className="px-1 py-1.5 text-right align-bottom font-semibold leading-tight text-gray-600"
                           >
                             Mayorista
                           </th>,
                         ]
                       : []),
                   ])}
-                  <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600">
+                  <th className="px-1 py-1.5 text-right align-bottom font-semibold leading-tight text-gray-600">
                     Precio con descuento
                   </th>
                   <th
                     title="Ganancia sobre el costo (Mayorista) si se vende al precio con descuento"
-                    className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-gray-600"
+                    className="px-1 py-1.5 text-right align-bottom font-semibold leading-tight text-gray-600"
                   >
-                    % Rentabilidad
+                    % Rentabi&shy;lidad
                   </th>
-                  <th className="whitespace-nowrap px-3 py-2 text-center text-xs font-semibold text-gray-600">
+                  <th className="px-1 py-1.5 text-center align-bottom font-semibold leading-tight text-gray-600">
                     Elegir{tildadas.size > 0 && ` (${tildadas.size})`}
                   </th>
                   <th
                     title="Al publicar el precio en Tiendanube, el producto queda tildado en Scrapper › Exclusiones"
-                    className="whitespace-nowrap px-3 py-2 text-center text-xs font-semibold text-gray-600"
+                    className="px-1 py-1.5 text-center align-bottom font-semibold leading-tight text-gray-600"
                   >
-                    Aplicar a Exclusiones{aExcluir.size > 0 && ` (${aExcluir.size})`}
+                    Aplicar a Exclu&shy;siones{aExcluir.size > 0 && ` (${aExcluir.size})`}
                   </th>
                 </tr>
               </thead>
@@ -314,10 +314,10 @@ export function AlertaPrecios() {
                             : "bg-white hover:bg-gray-50"
                     }
                   >
-                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs text-gray-500">{f.sku ?? "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-gray-800">{f.producto}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-gray-600">{f.presentacion}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-gray-700">
+                    <td className="whitespace-nowrap px-1 py-1 font-mono text-gray-500">{f.sku ?? "—"}</td>
+                    <td className="min-w-[7.5rem] px-1 py-1 leading-snug text-gray-800">{f.producto}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-gray-600">{f.presentacion}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right tabular-nums text-gray-700">
                       {costos === null ? (
                         <span className="text-gray-300">…</span>
                       ) : costo !== null ? (
@@ -326,30 +326,30 @@ export function AlertaPrecios() {
                         <span className="text-gray-300" title={f.sku ? "Ese SKU no está en el sistema" : "El informe no trae SKU"}>—</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums">{pesos(f.tuPrecio)}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.puppis)}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.mercadoLibre)}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.misPichos)}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.google)}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-xs text-gray-600">{f.masBaratoEn ?? "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-red-600">
+                    <td className="whitespace-nowrap px-1 py-1 text-right font-medium tabular-nums">{pesos(f.tuPrecio)}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right tabular-nums">{pesos(f.puppis)}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right tabular-nums">{pesos(f.mercadoLibre)}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right tabular-nums">{pesos(f.misPichos)}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right tabular-nums">{pesos(f.google)}</td>
+                    <td className="min-w-[4.5rem] px-1 py-1 leading-snug text-gray-600">{f.masBaratoEn ?? "—"}</td>
+                    <td className="whitespace-nowrap px-1 py-1 text-right font-medium tabular-nums text-red-600">
                       {porcentaje(f.arribaDelMejor)}
                     </td>
                     <td
-                      className={`whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums ${bajoCosto ? "text-red-600" : "text-green-700"}`}
+                      className={`whitespace-nowrap px-1 py-1 text-right font-medium tabular-nums ${bajoCosto ? "text-red-600" : "text-green-700"}`}
                       title={bajoCosto ? `Queda debajo del costo (${pesos(costo)})` : undefined}
                     >
                       {pesos(nuevo)}
-                      {bajoCosto && <span className="block text-xs font-semibold">⚠ debajo del costo</span>}
+                      {bajoCosto && <span className="block text-[11px] font-semibold">⚠ bajo costo</span>}
                     </td>
                     <td
-                      className={`whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums ${
+                      className={`whitespace-nowrap px-1 py-1 text-right font-medium tabular-nums ${
                         rentabilidad === null ? "text-gray-300" : rentabilidad < 0 ? "text-red-600" : "text-green-700"
                       }`}
                     >
                       {costos === null ? "…" : porcentaje(rentabilidad)}
                     </td>
-                    <td className="px-3 py-1.5 text-center">
+                    <td className="px-1 py-1 text-center">
                       <input
                         type="checkbox"
                         checked={tildadas.has(i)}
@@ -358,7 +358,7 @@ export function AlertaPrecios() {
                         className="h-4 w-4 cursor-pointer accent-blue-600"
                       />
                     </td>
-                    <td className="px-3 py-1.5 text-center">
+                    <td className="px-1 py-1 text-center">
                       <input
                         type="checkbox"
                         checked={aExcluir.has(i)}
