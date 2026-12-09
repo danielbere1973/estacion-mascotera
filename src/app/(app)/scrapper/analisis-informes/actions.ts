@@ -4,6 +4,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
+import { vencerExclusionesScrapper } from "@/lib/exclusiones-scrapper";
 import { TAG_CACHE_TIENDANUBE } from "@/lib/tiendanube-cache";
 import {
   actualizarPrecioVarianteTiendanube,
@@ -112,10 +113,13 @@ const PROVEEDOR_HYM = 5;
 
 // "Aplicar a Exclusiones": tilda en Scrapper › Exclusiones los productos del catálogo HYM
 // vinculados a ese SKU interno (el de la variante publicada). Los que ya estaban tildados
-// conservan su fecha. Devuelve el texto que se agrega al resultado de la fila.
+// conservan su fecha. Los nuevos quedan como "Eterno" (sin fecha de fin).
+// Devuelve el texto que se agrega al resultado de la fila.
 async function aplicarAExclusiones(sku: string | null, usuarioId: number, nombre: string): Promise<string> {
   if (!sku) return " · ⚠ sin SKU en Tiendanube: no se pudo aplicar a Exclusiones";
   try {
+    // Una exclusión ya vencida no cuenta como "ya estaba": se destilda y se vuelve a tildar.
+    await vencerExclusionesScrapper();
     const filas = await prisma.historialStockMayorista.findMany({
       where: {
         proveedorId: PROVEEDOR_HYM,
@@ -132,7 +136,7 @@ async function aplicarAExclusiones(sku: string | null, usuarioId: number, nombre
     if (!nuevas.length) return " · ya estaba en Exclusiones";
     await prisma.historialStockMayorista.updateMany({
       where: { id: { in: nuevas.map((f) => f.id) } },
-      data: { excluidoScrapper: true, excluidoScrapperDesde: new Date() },
+      data: { excluidoScrapper: true, excluidoScrapperDesde: new Date(), excluidoScrapperHasta: null },
     });
     await registrarLog(prisma, {
       usuarioId,

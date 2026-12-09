@@ -404,6 +404,9 @@ model HistorialStockMayorista {
   // (el stock y el vaciado por "Sin Stock" se siguen aplicando).
   excluidoScrapper     Boolean    @default(false)
   excluidoScrapperDesde DateTime? // cuándo se tildó (para el cartel "Hay exclusiones +1 semana")
+  // Último día (inclusive) en que vale la exclusión; desde el día siguiente se destilda sola.
+  // null = "Eterno" (sin fecha de fin).
+  excluidoScrapperHasta DateTime? @db.Date
   producto             Producto?  @relation(fields: [productoId], references: [id])
   proveedor            Proveedor? @relation(fields: [proveedorId], references: [id])
 

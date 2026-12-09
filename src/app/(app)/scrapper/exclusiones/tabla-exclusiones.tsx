@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { marcarExclusionScrapper } from "./actions";
+import { fijarHastaExclusionScrapper, marcarExclusionScrapper } from "./actions";
 
 export type ProductoCatalogoHym = {
   id: number;
@@ -11,6 +11,7 @@ export type ProductoCatalogoHym = {
   skuInterno: string | null;
   activo: boolean; // false: ya no viene en el CSV de HYM (se muestra solo si está tildado)
   excluido: boolean;
+  hasta: string | null; // último día de la exclusión ("aaaa-mm-dd"); null = "Eterno"
 };
 
 // Sin tildes ni mayúsculas, para que "pate" encuentre "Paté".
@@ -20,11 +21,69 @@ const normalizar = (t: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
-export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym[] }) {
+// Columna "Hasta": último día de la exclusión o "Eterno". La fecha se guarda apenas queda
+// completa (y no es anterior a hoy); si se deja a medio escribir, vuelve a la guardada.
+function CeldaHasta({
+  nombre,
+  hasta,
+  hoy,
+  deshabilitada,
+  onGuardar,
+}: {
+  nombre: string;
+  hasta: string | null;
+  hoy: string;
+  deshabilitada: boolean;
+  onGuardar: (hasta: string | null) => void;
+}) {
+  const [borrador, setBorrador] = useState<string | null>(null);
+  const valor = borrador ?? hasta ?? "";
+  const eterno = hasta === null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <input
+        type="date"
+        value={valor}
+        min={hoy}
+        disabled={deshabilitada}
+        onChange={(e) => {
+          const v = e.target.value;
+          setBorrador(v);
+          if (v && v >= hoy && v !== hasta) {
+            setBorrador(null);
+            onGuardar(v);
+          }
+        }}
+        onBlur={() => setBorrador(null)}
+        aria-label={`Exclusión de ${nombre} hasta el día`}
+        className={`w-[8.5rem] rounded-md border px-1.5 py-1 text-xs disabled:opacity-50 ${
+          eterno ? "border-gray-200 text-gray-400" : "border-orange-300 text-gray-900"
+        }`}
+      />
+      <button
+        type="button"
+        disabled={deshabilitada || eterno}
+        onClick={() => onGuardar(null)}
+        title="Sin fecha de fin"
+        className={`rounded-md px-2 py-1 text-xs font-medium ${
+          eterno
+            ? "bg-orange-500 text-white"
+            : "border border-gray-300 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+        }`}
+      >
+        Eterno
+      </button>
+    </div>
+  );
+}
+
+export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalogoHym[]; hoy: string }) {
   const [busqueda, setBusqueda] = useState("");
   const [soloExcluidos, setSoloExcluidos] = useState(false);
   // Cambios ya guardados o en curso (por id), encima de lo que vino del servidor.
   const [marcas, setMarcas] = useState<Record<number, boolean>>({});
+  const [hastas, setHastas] = useState<Record<number, string | null>>({});
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
@@ -41,16 +100,18 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
     });
   }, [productos, busqueda, soloExcluidos, marcas]);
 
-  async function alternar(p: ProductoCatalogoHym) {
+  const hastaDe = (p: ProductoCatalogoHym) => (p.id in hastas ? hastas[p.id] : p.hasta);
+
+  // Guarda un cambio con la UI optimista: si falla, vuelve atrás y muestra el error.
+  async function guardar(p: ProductoCatalogoHym, aplicar: () => void, deshacer: () => void, accion: () => Promise<void>) {
     if (guardando.has(p.id)) return;
-    const nuevo = !excluidoDe(p);
     setError(null);
-    setMarcas((m) => ({ ...m, [p.id]: nuevo }));
+    aplicar();
     setGuardando((g) => new Set(g).add(p.id));
     try {
-      await marcarExclusionScrapper(p.id, nuevo);
+      await accion();
     } catch (e) {
-      setMarcas((m) => ({ ...m, [p.id]: !nuevo }));
+      deshacer();
       setError(`${p.nombre}: ${e instanceof Error ? e.message : "no se pudo guardar"}`);
     } finally {
       setGuardando((g) => {
@@ -59,6 +120,34 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
         return sig;
       });
     }
+  }
+
+  function alternar(p: ProductoCatalogoHym) {
+    const nuevo = !excluidoDe(p);
+    const hastaAnterior = hastaDe(p);
+    // Al tildar o destildar, la fecha vuelve a "Eterno".
+    return guardar(
+      p,
+      () => {
+        setMarcas((m) => ({ ...m, [p.id]: nuevo }));
+        setHastas((h) => ({ ...h, [p.id]: null }));
+      },
+      () => {
+        setMarcas((m) => ({ ...m, [p.id]: !nuevo }));
+        setHastas((h) => ({ ...h, [p.id]: hastaAnterior }));
+      },
+      () => marcarExclusionScrapper(p.id, nuevo),
+    );
+  }
+
+  function cambiarHasta(p: ProductoCatalogoHym, hasta: string | null) {
+    const anterior = hastaDe(p);
+    return guardar(
+      p,
+      () => setHastas((h) => ({ ...h, [p.id]: hasta })),
+      () => setHastas((h) => ({ ...h, [p.id]: anterior })),
+      () => fijarHastaExclusionScrapper(p.id, hasta),
+    );
   }
 
   return (
@@ -94,6 +183,7 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
               <th className="px-3 py-2">Producto</th>
               <th className="hidden px-3 py-2 sm:table-cell">Tamaño</th>
               <th className="hidden px-3 py-2 sm:table-cell">SKU interno</th>
+              <th className="px-3 py-2">Hasta</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -127,12 +217,25 @@ export function TablaExclusiones({ productos }: { productos: ProductoCatalogoHym
                   </td>
                   <td className="hidden px-3 py-2 text-gray-600 sm:table-cell">{p.tamanio ?? "—"}</td>
                   <td className="hidden px-3 py-2 text-gray-600 sm:table-cell">{p.skuInterno ?? "—"}</td>
+                  <td className="px-3 py-2">
+                    {excluido ? (
+                      <CeldaHasta
+                        nombre={p.nombre}
+                        hasta={hastaDe(p)}
+                        hoy={hoy}
+                        deshabilitada={guardando.has(p.id)}
+                        onGuardar={(h) => cambiarHasta(p, h)}
+                      />
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
+                  </td>
                 </tr>
               );
             })}
             {visibles.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-gray-500">
+                <td colSpan={6}className="px-3 py-6 text-center text-gray-500">
                   No hay productos que coincidan con la búsqueda.
                 </td>
               </tr>
