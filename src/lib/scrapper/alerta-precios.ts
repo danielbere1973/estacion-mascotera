@@ -12,6 +12,8 @@ export const COLUMNAS_ALERTA = [
   "Puppis",
   "Mercado Libre",
   "Mis Pichos",
+  "Google",
+  "Más barato en",
   "Arriba del mejor",
 ] as const;
 
@@ -24,10 +26,15 @@ export type FilaAlerta = {
   puppis: number | null;
   mercadoLibre: number | null;
   misPichos: number | null;
+  // Columnas que agregan los informes con Google Shopping (dic. 2026); null en los anteriores.
+  google: number | null;
+  masBaratoEn: string | null; // ej. "Mis Pichos" o "Google · Marketcan"
   arribaDelMejor: number | null; // en %, ej. 32.8
 };
 
-export type ResultadoAlerta = { filas: FilaAlerta[]; descripcion: string | null };
+// tituloEncontrado: estaba la sección de la alerta aunque no se haya podido leer ninguna fila
+// (sirve para avisar que cambió el formato en vez de "no encontré la tabla").
+export type ResultadoAlerta = { filas: FilaAlerta[]; descripcion: string | null; tituloEncontrado?: boolean };
 
 const normalizar = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -59,14 +66,43 @@ export function parsearSku(v: unknown): string | null {
   return !s || /^[—–-]+$/.test(s) ? null : s.toUpperCase();
 }
 
+// "Mis Pichos" → "Mis Pichos" · "—", vacío o sin columna → null.
+export function parsearTexto(v: unknown): string | null {
+  const s = String(v ?? "").replace(/\s+/g, " ").trim();
+  return !s || /^[—–-]+$/.test(s) ? null : s;
+}
+
 // ---------- PDF: líneas de texto ----------
 
 const PRECIO = String.raw`(\$\s?[\d.]+(?:,\d+)?|[—–])`;
 const PRESENTACION = String.raw`(\d+(?:,\d+)?\s*x\s*\d+(?:,\d+)?\s*(?:kg|g|ml|l|L|u)|\d+(?:,\d+)?\s*(?:kg|g|ml|l|L|u|cc))`;
-const RESTO_FILA = String.raw`(.+?)\s+${PRESENTACION}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+([+-]?\d+(?:,\d+)?\s?%)$`;
-const FILA_PDF = new RegExp(`^${RESTO_FILA}`);
-// Con columna SKU al principio (informes desde dic. 2026): "AA92 Vital Can ..." o "— Vital Can ...".
-const FILA_PDF_CON_SKU = new RegExp(String.raw`^([A-Za-z0-9][A-Za-z0-9._/-]*|[—–])\s+${RESTO_FILA}`);
+const PORCENTAJE = String.raw`([+-]?\d+(?:,\d+)?\s?%)`;
+// Columnas que trae cada informe según su encabezado.
+type FormatoPdf = { conSku: boolean; conGoogle: boolean; conMasBarato: boolean };
+
+// Una fila de la tabla. Los grupos que no trae el formato quedan vacíos (undefined), así
+// siempre son: sku, producto, presentación, tu precio, Puppis, ML, Mis Pichos, Google,
+// más barato en, arriba del mejor.
+//  · Con SKU al principio (desde dic. 2026): "AA92 Vital Can ..." o "— Vital Can ...".
+//  · Con Google y "Más barato en": "... $ 33.173 — Mis Pichos +32,8%".
+function filaPdf({ conSku, conGoogle, conMasBarato }: FormatoPdf): RegExp {
+  return new RegExp(
+    "^" +
+      (conSku ? String.raw`([A-Za-z0-9][A-Za-z0-9._/-]*|[—–])\s+` : "()") +
+      String.raw`(.+?)\s+${PRESENTACION}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}\s+${PRECIO}` +
+      (conGoogle ? String.raw`\s+${PRECIO}` : "()") +
+      (conMasBarato ? String.raw`\s+(.+?)` : "()") +
+      String.raw`\s+${PORCENTAJE}$`
+  );
+}
+
+function formatoDeEncabezado(norm: string): FormatoPdf {
+  return {
+    conSku: norm.startsWith("sku"),
+    conGoogle: norm.includes("google"),
+    conMasBarato: norm.includes("mas barato en"),
+  };
+}
 
 // Recorre las líneas del informe desde el título de la alerta hasta la próxima sección
 // (la primera línea que ya no es encabezado, fila de la tabla ni pie de página).
@@ -77,26 +113,32 @@ export function extraerAlertaDeLineas(lineas: string[]): ResultadoAlerta {
   const filas: FilaAlerta[] = [];
   const descripcion: string[] = [];
   let enTabla = false;
-  let conSku = false;
+  let regex = filaPdf({ conSku: false, conGoogle: false, conMasBarato: false });
 
-  for (const linea of lineas.slice(inicio + 1)) {
-    const texto = linea.replace(/\s+/g, " ").trim();
-    if (!texto) continue;
+  const resto = lineas
+    .slice(inicio + 1)
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const esEncabezado = (norm: string) => norm.startsWith("producto present") || norm.startsWith("sku producto present");
+  const esPie = (norm: string) => /pagina \d+\s*$/.test(norm);
+
+  for (let n = 0; n < resto.length; n++) {
+    const texto = resto[n];
     const norm = normalizar(texto);
 
-    // Encabezado de la tabla (se repite en cada página); dice si trae la columna SKU.
-    if (norm.startsWith("producto present") || norm.startsWith("sku producto present")) {
+    // Encabezado de la tabla (se repite en cada página); dice qué columnas trae.
+    if (esEncabezado(norm)) {
       enTabla = true;
-      conSku = norm.startsWith("sku");
+      regex = filaPdf(formatoDeEncabezado(norm));
       continue;
     }
     // Encabezado y pie de página del informe.
-    if (/pagina \d+\s*$/.test(norm)) continue;
+    if (esPie(norm)) continue;
 
-    const m = conSku ? texto.match(FILA_PDF_CON_SKU) : texto.match(FILA_PDF);
+    const m = texto.match(regex);
     if (m) {
       enTabla = true;
-      const c = conSku ? m.slice(1) : [null, ...m.slice(1)];
+      const c = m.slice(1);
       filas.push({
         sku: parsearSku(c[0]),
         producto: c[1]!.trim(),
@@ -105,7 +147,9 @@ export function extraerAlertaDeLineas(lineas: string[]): ResultadoAlerta {
         puppis: parsearPrecio(c[4]),
         mercadoLibre: parsearPrecio(c[5]),
         misPichos: parsearPrecio(c[6]),
-        arribaDelMejor: parsearPorcentaje(c[7]),
+        google: parsearPrecio(c[7]),
+        masBaratoEn: parsearTexto(c[8]),
+        arribaDelMejor: parsearPorcentaje(c[9]),
       });
       continue;
     }
@@ -114,11 +158,22 @@ export function extraerAlertaDeLineas(lineas: string[]): ResultadoAlerta {
       descripcion.push(texto);
       continue;
     }
+    // Nombre largo que el PDF partió en dos renglones ("Royal Canin Vet Gato Weight Control"
+    // + "Neutered"): renglón corto, sin precios, y después sigue la tabla. Va al producto anterior.
+    const siguiente = n + 1 < resto.length ? resto[n + 1] : null;
+    const sigueLaTabla =
+      siguiente !== null &&
+      (regex.test(siguiente) || esEncabezado(normalizar(siguiente)) || esPie(normalizar(siguiente)));
+    if (filas.length && texto.length <= 40 && !/[$%]/.test(texto) && sigueLaTabla) {
+      const ultima = filas[filas.length - 1];
+      ultima.producto = `${ultima.producto} ${texto}`;
+      continue;
+    }
     // Ya había filas y aparece otra cosa: terminó la sección.
     if (filas.length) break;
   }
 
-  return { filas, descripcion: descripcion.join(" ") || null };
+  return { filas, descripcion: descripcion.join(" ") || null, tituloEncontrado: true };
 }
 
 // ---------- CSV / Excel: filas de celdas ----------
@@ -131,6 +186,8 @@ const CLAVES: Record<keyof FilaAlerta, string[]> = {
   puppis: ["puppis"],
   mercadoLibre: ["mercado libre", "merc. libre", "ml"],
   misPichos: ["mis pichos"],
+  google: ["google"],
+  masBaratoEn: ["mas barato en"],
   arribaDelMejor: ["arriba del mejor"],
 };
 
@@ -159,7 +216,7 @@ export function extraerAlertaDeFilas(filas: unknown[][]): ResultadoAlerta {
     if (idx) break;
     if (tituloIdx !== -1 && !vacia(filas[i])) descripcion.push(filas[i].map((c) => String(c ?? "")).join(" ").trim());
   }
-  if (!idx) return { filas: [], descripcion: null };
+  if (!idx) return { filas: [], descripcion: null, tituloEncontrado: tituloIdx !== -1 };
 
   const resultado: FilaAlerta[] = [];
   const celda = (f: unknown[], campo: keyof FilaAlerta) => (idx![campo] === undefined ? null : f[idx![campo]!]);
@@ -181,8 +238,10 @@ export function extraerAlertaDeFilas(filas: unknown[][]): ResultadoAlerta {
       puppis: parsearPrecio(celda(f, "puppis")),
       mercadoLibre: parsearPrecio(celda(f, "mercadoLibre")),
       misPichos: parsearPrecio(celda(f, "misPichos")),
+      google: parsearPrecio(celda(f, "google")),
+      masBaratoEn: parsearTexto(celda(f, "masBaratoEn")),
       arribaDelMejor: parsearPorcentaje(celda(f, "arribaDelMejor")),
     });
   }
-  return { filas: resultado, descripcion: descripcion.join(" ") || null };
+  return { filas: resultado, descripcion: descripcion.join(" ") || null, tituloEncontrado: true };
 }

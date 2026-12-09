@@ -19,8 +19,9 @@ const normalizar = (t: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
-const pesos = (n: number | null) =>
-  n === null ? "—" : `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
+// Acepta undefined: un informe guardado en el navegador antes de las columnas de Google no las trae.
+const pesos = (n: number | null | undefined) =>
+  n === null || n === undefined ? "—" : `$ ${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
 const porcentaje = (n: number | null) =>
   n === null ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
@@ -164,7 +165,11 @@ export function AlertaPrecios() {
     try {
       const r = await leerAlertaDeArchivo(f);
       if (!r.filas.length) {
-        setError(`No encontré la tabla "${TITULO_ALERTA}" en el archivo.`);
+        setError(
+          r.tituloEncontrado
+            ? `Encontré la tabla "${TITULO_ALERTA}", pero no pude leer sus filas: puede que haya cambiado el formato del informe.`
+            : `No encontré la tabla "${TITULO_ALERTA}" en el archivo.`
+        );
         return;
       }
       setResultado(r);
@@ -252,7 +257,7 @@ export function AlertaPrecios() {
                   {COLUMNAS_ALERTA.flatMap((c, i) => [
                     <th
                       key={c}
-                      className={`whitespace-nowrap px-3 py-2 text-xs font-semibold text-gray-600 ${i < 3 ? "text-left" : "text-right"}`}
+                      className={`whitespace-nowrap px-3 py-2 text-xs font-semibold text-gray-600 ${i < 3 || c === "Más barato en" ? "text-left" : "text-right"}`}
                     >
                       {c}
                     </th>,
@@ -325,6 +330,8 @@ export function AlertaPrecios() {
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.puppis)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.mercadoLibre)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.misPichos)}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{pesos(f.google)}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-xs text-gray-600">{f.masBaratoEn ?? "—"}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums text-red-600">
                       {porcentaje(f.arribaDelMejor)}
                     </td>
