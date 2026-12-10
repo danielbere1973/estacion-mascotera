@@ -407,6 +407,8 @@ model HistorialStockMayorista {
   // Último día (inclusive) en que vale la exclusión; desde el día siguiente se destilda sola.
   // null = "Eterno" (sin fecha de fin).
   excluidoScrapperHasta DateTime? @db.Date
+  // Columna "Comprar en": dónde conviene comprar el producto excluido (null = sin elegir).
+  excluidoScrapperComprarEn ComprarEn?
   producto             Producto?  @relation(fields: [productoId], references: [id])
   proveedor            Proveedor? @relation(fields: [proveedorId], references: [id])
 
@@ -778,6 +780,13 @@ enum TipoGasto {
   VARIABLE
   EXCEPCIONAL
   MARKETING
+}
+
+// Scrapper › Exclusiones, columna "Comprar en".
+enum ComprarEn {
+  HYM
+  KF
+  OTRO
 }
 
 enum EstadoPendienteCompra {
