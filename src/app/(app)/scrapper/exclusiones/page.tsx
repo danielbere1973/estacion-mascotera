@@ -33,6 +33,7 @@ export default async function ExclusionesPage() {
       excluidoScrapper: true,
       excluidoScrapperDesde: true,
       excluidoScrapperHasta: true,
+      excluidoScrapperComprarEn: true,
       producto: { select: { skuInterno: true } },
     },
     orderBy: [{ nombre: "asc" }, { tamanios: "asc" }],
@@ -48,6 +49,7 @@ export default async function ExclusionesPage() {
     excluido: f.excluidoScrapper,
     hasta: f.excluidoScrapperHasta ? f.excluidoScrapperHasta.toISOString().slice(0, 10) : null,
     fechaExcluido: f.excluidoScrapperDesde ? f.excluidoScrapperDesde.toISOString() : null,
+    comprarEn: f.excluidoScrapperComprarEn,
   }));
 
   // Cartel: rojo si algún producto lleva más de una semana excluido; si no, verde.

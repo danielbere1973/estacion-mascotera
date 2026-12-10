@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { ComprarEn } from "@prisma/client";
 import {
+  fijarComprarEnExclusionScrapper,
   fijarHastaExclusionScrapper,
   marcarExclusionScrapper,
   preciosPublicadosPorSku,
@@ -20,7 +22,46 @@ export type ProductoCatalogoHym = {
   excluido: boolean;
   hasta: string | null; // último día de la exclusión ("aaaa-mm-dd"); null = "Eterno"
   fechaExcluido: string | null; // ISO: última vez que se tildó (no se edita; se conserva al destildar)
+  comprarEn: ComprarEn | null; // columna "Comprar en" (se conserva al destildar)
 };
+
+const OPCIONES_COMPRAR_EN: { valor: ComprarEn; texto: string }[] = [
+  { valor: "HYM", texto: "HyM" },
+  { valor: "KF", texto: "KF" },
+  { valor: "OTRO", texto: "Otro" },
+];
+
+// Columna "Comprar en": combo con HyM, KF u Otro (o sin elegir). Se guarda al cambiarlo.
+function CeldaComprarEn({
+  nombre,
+  comprarEn,
+  deshabilitada,
+  onGuardar,
+}: {
+  nombre: string;
+  comprarEn: ComprarEn | null;
+  deshabilitada: boolean;
+  onGuardar: (comprarEn: ComprarEn | null) => void;
+}) {
+  return (
+    <select
+      value={comprarEn ?? ""}
+      disabled={deshabilitada}
+      onChange={(e) => onGuardar((e.target.value || null) as ComprarEn | null)}
+      aria-label={`Comprar ${nombre} en`}
+      className={`rounded-md border px-1.5 py-1 text-xs disabled:opacity-50 ${
+        comprarEn ? "border-orange-300 text-gray-900" : "border-gray-200 text-gray-400"
+      }`}
+    >
+      <option value="">—</option>
+      {OPCIONES_COMPRAR_EN.map((o) => (
+        <option key={o.valor} value={o.valor}>
+          {o.texto}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 const formatoFecha = new Intl.DateTimeFormat("es-AR", {
   timeZone: "America/Argentina/Buenos_Aires",
@@ -102,6 +143,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   const [hastas, setHastas] = useState<Record<number, string | null>>({});
   // "Fecha Excluído" de los que se tildan en esta pantalla (el servidor guarda la misma).
   const [fechas, setFechas] = useState<Record<number, string | null>>({});
+  const [comprasEn, setComprasEn] = useState<Record<number, ComprarEn | null>>({});
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   // "Precio hoy publicado" por SKU interno (null mientras se lee Tiendanube).
@@ -132,6 +174,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
 
   const hastaDe = (p: ProductoCatalogoHym) => (p.id in hastas ? hastas[p.id] : p.hasta);
   const fechaExcluidoDe = (p: ProductoCatalogoHym) => (p.id in fechas ? fechas[p.id] : p.fechaExcluido);
+  const comprarEnDe = (p: ProductoCatalogoHym) => (p.id in comprasEn ? comprasEn[p.id] : p.comprarEn);
 
   // Guarda un cambio con la UI optimista: si falla, vuelve atrás y muestra el error.
   async function guardar(p: ProductoCatalogoHym, aplicar: () => void, deshacer: () => void, accion: () => Promise<void>) {
@@ -184,6 +227,16 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
     );
   }
 
+  function cambiarComprarEn(p: ProductoCatalogoHym, comprarEn: ComprarEn | null) {
+    const anterior = comprarEnDe(p);
+    return guardar(
+      p,
+      () => setComprasEn((c) => ({ ...c, [p.id]: comprarEn })),
+      () => setComprasEn((c) => ({ ...c, [p.id]: anterior })),
+      () => fijarComprarEnExclusionScrapper(p.id, comprarEn),
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3">
@@ -229,6 +282,9 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
               <th className="px-3 py-2">Hasta</th>
               <th className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title="Última vez que se excluyó el producto">
                 Fecha Excluído
+              </th>
+              <th className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title="Dónde conviene comprar el producto excluido">
+                Comprar en
               </th>
             </tr>
           </thead>
@@ -293,13 +349,25 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                   </td>
                   <td className="px-3 py-2">
                     {excluido ? (
-                      <CeldaHasta
-                        nombre={p.nombre}
-                        hasta={hastaDe(p)}
-                        hoy={hoy}
-                        deshabilitada={guardando.has(p.id)}
-                        onGuardar={(h) => cambiarHasta(p, h)}
-                      />
+                      <div className="space-y-1">
+                        <CeldaHasta
+                          nombre={p.nombre}
+                          hasta={hastaDe(p)}
+                          hoy={hoy}
+                          deshabilitada={guardando.has(p.id)}
+                          onGuardar={(h) => cambiarHasta(p, h)}
+                        />
+                        {/* En el celular, "Comprar en" va debajo de "Hasta". */}
+                        <label className="flex items-center gap-1 text-xs text-gray-500 sm:hidden">
+                          Comprar en
+                          <CeldaComprarEn
+                            nombre={p.nombre}
+                            comprarEn={comprarEnDe(p)}
+                            deshabilitada={guardando.has(p.id)}
+                            onGuardar={(c) => cambiarComprarEn(p, c)}
+                          />
+                        </label>
+                      </div>
                     ) : (
                       <span className="text-gray-400">—</span>
                     )}
@@ -307,12 +375,24 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                   <td className="hidden whitespace-nowrap px-3 py-2 tabular-nums text-gray-600 sm:table-cell">
                     {fechaExcluido ?? <span className="text-gray-400">—</span>}
                   </td>
+                  <td className="hidden px-3 py-2 sm:table-cell">
+                    {excluido ? (
+                      <CeldaComprarEn
+                        nombre={p.nombre}
+                        comprarEn={comprarEnDe(p)}
+                        deshabilitada={guardando.has(p.id)}
+                        onGuardar={(c) => cambiarComprarEn(p, c)}
+                      />
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
+                  </td>
                 </tr>
               );
             })}
             {visibles.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-gray-500">
+                <td colSpan={9} className="px-3 py-6 text-center text-gray-500">
                   No hay productos que coincidan con la búsqueda.
                 </td>
               </tr>
