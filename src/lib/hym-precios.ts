@@ -15,7 +15,7 @@ type VarianteTN = {
   promotional_price: string | null;
   stock: number | null;
 };
-type ProductoTN = { id: number; name: { es?: string }; variants: VarianteTN[] };
+type ProductoTN = { id: number; name: { es?: string }; tags?: string; variants: VarianteTN[] };
 
 type FilaHym = { Codigo: string; SKUInterno: string };
 
@@ -58,6 +58,79 @@ export type FilaCambioHym = {
   // Tildado en Scrapper › Exclusiones: no se le cambia el precio en Tiendanube.
   precioExcluido?: boolean;
 };
+
+export type ProductoHuerfanoHym = {
+  skuInterno: string;
+  nombreTN: string;
+  tnProductId: number;
+  tnVariantId: number;
+  tnPrecioActual: number | null;
+  tnPromocionalActual: number | null;
+  tnStockActual: number | null;
+};
+
+// Busca productos de Tiendanube con el tag "HM" (mayorista HYM) cuyo SKU
+// interno no aparece en el productos.csv del día. Estos quedan fuera del
+// proceso normal de sincronización (que solo toca lo que SÍ viene en el CSV),
+// así que su precio/stock puede quedar obsoleto indefinidamente sin que nada
+// lo marque: ni se actualiza ni se vacía por "Sin Stock".
+export async function buscarProductosHuerfanosHym(
+  storeId: string,
+  accessToken: string,
+  csvBuffer: Buffer,
+): Promise<ProductoHuerfanoHym[]> {
+  const textoCsv = corregirEncoding(csvBuffer.toString("utf-8"));
+  const filasCsv = parsearCSV(textoCsv);
+  const skusEnCsvHoy = new Set(
+    filasCsv.map((f) => String(f.SKU ?? "").toLowerCase().trim()).filter(Boolean),
+  );
+
+  const historialConCodigo = await prisma.historialStockMayorista.findMany({
+    where: { codigoHym: { not: null }, producto: { isNot: null } },
+    select: { codigoHym: true, producto: { select: { skuInterno: true } } },
+  });
+  const codigoHymPorSkuInterno = new Map<string, string>();
+  for (const h of historialConCodigo) {
+    if (h.producto && h.codigoHym) {
+      codigoHymPorSkuInterno.set(h.producto.skuInterno.toUpperCase(), h.codigoHym.toLowerCase().trim());
+    }
+  }
+
+  const productosTN = await traerProductosTiendanube(storeId, accessToken);
+  const huerfanos: ProductoHuerfanoHym[] = [];
+
+  for (const p of productosTN) {
+    const tags = p.tags ?? "";
+    const tieneTagHm = tags
+      .split(",")
+      .map((t) => t.trim().toUpperCase())
+      .includes("HM");
+    if (!tieneTagHm) continue;
+
+    for (const v of p.variants) {
+      const skuInterno = v.sku?.trim().toUpperCase() ?? "";
+
+      // Sin SKU no hay forma de cruzarlo con HYM: es huérfano por definición
+      // (este fue el caso real del Royal Canin que disparó este chequeo).
+      const codigoHym = skuInterno ? codigoHymPorSkuInterno.get(skuInterno) : undefined;
+      const estaEnCsvHoy = codigoHym ? skusEnCsvHoy.has(codigoHym) : false;
+
+      if (!estaEnCsvHoy) {
+        huerfanos.push({
+          skuInterno: skuInterno || "(sin SKU)",
+          nombreTN: p.name.es ?? "",
+          tnProductId: p.id,
+          tnVariantId: v.id,
+          tnPrecioActual: v.price ? parseFloat(v.price) : null,
+          tnPromocionalActual: v.promotional_price ? parseFloat(v.promotional_price) : null,
+          tnStockActual: v.stock,
+        });
+      }
+    }
+  }
+
+  return huerfanos;
+}
 
 export type FilaSinResolver = {
   skuHym: string;
