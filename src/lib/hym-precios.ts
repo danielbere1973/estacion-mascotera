@@ -157,7 +157,7 @@ export async function calcularCambiosHym(
   });
   const productoDbPorSkuInterno = new Map(productosDb.map((p) => [p.skuInterno.toUpperCase(), p]));
 
-  // Antes de leerlas se destildan las exclusiones cuya fecha "Hasta" ya pasó (las "Eterno" no vencen).
+  // Antes de leerlas se destildan las exclusiones cuya fecha "Hasta" ya pasó (la fecha "Hasta" es obligatoria).
   await vencerExclusionesScrapper();
   // El catálogo guarda el SKU normalizado (como lo importa importarCostosMayoristaCore).
   const tildados = await prisma.historialStockMayorista.findMany({

@@ -33,6 +33,9 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
   const [error, setError] = useState<string | null>(null);
   const [cargando, startCarga] = useTransition();
   const [publicando, startPublicar] = useTransition();
+  // "Aplicar a Exclusiones": último día de la exclusión (obligatorio si alguna fila la aplica).
+  const [hastaExclusion, setHastaExclusion] = useState("");
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
 
   const porId = useMemo(() => new Map((variantes ?? []).map((v) => [v.variantId, v])), [variantes]);
 
@@ -62,15 +65,18 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
     .map((f) => ({ f, v: porId.get(elegidas[f.clave] ?? 0) }))
     .filter((x): x is { f: FilaParaImpactar; v: VarianteConPrecioTN } => !!x.v && x.f.precioNuevo !== null);
 
+  const conExclusion = aPublicar.some(({ f }) => f.aplicarExclusion);
+  const faltaHasta = conExclusion && !(hastaExclusion && hastaExclusion >= hoy);
+
   function publicar() {
-    if (!aPublicar.length) return;
+    if (!aPublicar.length || faltaHasta) return;
     const debajo = aPublicar.filter(({ f }) => bajoCosto(f)).length;
     const avisoCosto = debajo
       ? `\n\n⚠ ${debajo === 1 ? "1 precio queda" : `${debajo} precios quedan`} DEBAJO DEL COSTO: se venderían a pérdida.`
       : "";
     const excluir = aPublicar.filter(({ f }) => f.aplicarExclusion).length;
     const avisoExclusion = excluir
-      ? `\n\n${excluir === 1 ? "1 producto queda" : `${excluir} productos quedan`} tildado${excluir === 1 ? "" : "s"} en Exclusiones: el scrapper diario de HYM no le${excluir === 1 ? "" : "s"} va a cambiar el precio.`
+      ? `\n\n${excluir === 1 ? "1 producto queda" : `${excluir} productos quedan`} tildado${excluir === 1 ? "" : "s"} en Exclusiones hasta el ${hastaExclusion.split("-").reverse().join("/")}: el scrapper diario de HYM no le${excluir === 1 ? "" : "s"} va a cambiar el precio.`
       : "";
     if (!window.confirm(`¿Publicar ${aPublicar.length} precios en Tiendanube? Se ven en la tienda al instante.${avisoCosto}${avisoExclusion}`)) return;
     setError(null);
@@ -83,7 +89,8 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
             precioNuevo: f.precioNuevo!,
             nombre: v.nombre,
             aplicarExclusion: f.aplicarExclusion,
-          }))
+          })),
+          conExclusion ? hastaExclusion : null,
         );
         setResultados(r);
         setVariantes(null);
@@ -195,6 +202,23 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
               </tbody>
             </table>
           </div>
+          {conExclusion && (
+            <label className="flex flex-wrap items-center justify-end gap-2 text-sm text-gray-700">
+              🚫 Excluir en Exclusiones hasta el
+              <input
+                type="date"
+                value={hastaExclusion}
+                min={hoy}
+                required
+                aria-invalid={faltaHasta}
+                onChange={(e) => setHastaExclusion(e.target.value)}
+                className={`rounded-md border px-2 py-1 text-sm ${
+                  faltaHasta ? "border-red-500 bg-red-50 ring-1 ring-red-400" : "border-orange-300"
+                }`}
+              />
+              {faltaHasta && <span className="text-xs font-medium text-red-600">obligatorio para publicar</span>}
+            </label>
+          )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -207,7 +231,7 @@ export function ImpactarTN({ filas }: { filas: FilaParaImpactar[] }) {
             <button
               type="button"
               onClick={publicar}
-              disabled={!aPublicar.length || publicando}
+              disabled={!aPublicar.length || publicando || faltaHasta}
               className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {publicando ? "Publicando…" : `Publicar ${aPublicar.length} precios en Tiendanube`}

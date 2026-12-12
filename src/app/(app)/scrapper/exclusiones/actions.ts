@@ -5,7 +5,7 @@ import type { ComprarEn } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
-import { fechaIsoADate, hoyArgentinaIso } from "@/lib/exclusiones-scrapper";
+import { fechaIsoADate, validarHastaExclusion } from "@/lib/exclusiones-scrapper";
 import { traerVariantesConPrecioTiendanube } from "@/lib/tiendanube";
 
 const PROVEEDOR_HYM = 5;
@@ -31,11 +31,12 @@ export async function preciosPublicadosPorSku(): Promise<Record<string, PrecioPu
 }
 
 // Tilda o destilda un producto del catálogo HYM en Scrapper › Exclusiones. Los tildados
-// conservan su precio en Tiendanube cuando corre el sync diario de HYM. Al tildarlo
-// arranca como "Eterno" (sin fecha de fin); la fecha se elige en la columna "Hasta".
-export async function marcarExclusionScrapper(id: number, excluido: boolean) {
+// conservan su precio en Tiendanube cuando corre el sync diario de HYM. Al tildarlo es
+// obligatorio el último día de la exclusión (columna "Hasta", "aaaa-mm-dd").
+export async function marcarExclusionScrapper(id: number, excluido: boolean, hasta: string | null = null) {
   const session = await requireAdmin();
   if (!Number.isInteger(id)) throw new Error("Producto inválido.");
+  if (excluido) validarHastaExclusion(hasta);
 
   const fila = await prisma.historialStockMayorista.findFirst({
     where: { id, proveedorId: PROVEEDOR_HYM },
@@ -46,7 +47,9 @@ export async function marcarExclusionScrapper(id: number, excluido: boolean) {
   // Al destildar se conserva excluidoScrapperDesde: es la "Fecha Excluído" (última vez que se excluyó).
   await prisma.historialStockMayorista.update({
     where: { id },
-    data: { excluidoScrapper: excluido, ...(excluido ? { excluidoScrapperDesde: new Date() } : {}), excluidoScrapperHasta: null },
+    data: excluido
+      ? { excluidoScrapper: true, excluidoScrapperDesde: new Date(), excluidoScrapperHasta: fechaIsoADate(hasta!) }
+      : { excluidoScrapper: false, excluidoScrapperHasta: null },
   });
 
   const nombre = [fila.nombre, fila.tamanios].filter(Boolean).join(" ");
@@ -56,7 +59,9 @@ export async function marcarExclusionScrapper(id: number, excluido: boolean) {
     entidad: "PRODUCTO",
     entidadId: fila.productoId,
     detalle: `Scrapper › Exclusiones: ${nombre || "producto"} [HYM ${fila.codigoHym ?? fila.sku}] ${
-      excluido ? "excluido (no se le cambia el precio en Tiendanube)" : "vuelve a actualizarse en Tiendanube"
+      excluido
+        ? `excluido hasta el ${hasta!.split("-").reverse().join("/")} (no se le cambia el precio en Tiendanube)`
+        : "vuelve a actualizarse en Tiendanube"
     }`,
   });
 
@@ -99,16 +104,11 @@ export async function fijarComprarEnExclusionScrapper(id: number, comprarEn: Com
 }
 
 // Columna "Hasta" de Scrapper › Exclusiones: último día (inclusive) en que vale la exclusión
-// ("aaaa-mm-dd"), o null para "Eterno". Desde el día siguiente se destilda sola.
-export async function fijarHastaExclusionScrapper(id: number, hasta: string | null) {
+// ("aaaa-mm-dd"), obligatorio. Desde el día siguiente se destilda sola.
+export async function fijarHastaExclusionScrapper(id: number, hasta: string) {
   const session = await requireAdmin();
   if (!Number.isInteger(id)) throw new Error("Producto inválido.");
-  if (hasta !== null) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta) || Number.isNaN(fechaIsoADate(hasta).getTime())) {
-      throw new Error("Fecha inválida.");
-    }
-    if (hasta < hoyArgentinaIso()) throw new Error("La fecha no puede ser anterior a hoy.");
-  }
+  validarHastaExclusion(hasta);
 
   const fila = await prisma.historialStockMayorista.findFirst({
     where: { id, proveedorId: PROVEEDOR_HYM },
@@ -119,11 +119,11 @@ export async function fijarHastaExclusionScrapper(id: number, hasta: string | nu
 
   await prisma.historialStockMayorista.update({
     where: { id },
-    data: { excluidoScrapperHasta: hasta === null ? null : fechaIsoADate(hasta) },
+    data: { excluidoScrapperHasta: fechaIsoADate(hasta) },
   });
 
   const nombre = [fila.nombre, fila.tamanios].filter(Boolean).join(" ");
-  const fechaTexto = hasta === null ? "Eterno (sin fecha de fin)" : `hasta el ${hasta.split("-").reverse().join("/")}`;
+  const fechaTexto = `hasta el ${hasta.split("-").reverse().join("/")}`;
   await registrarLog(prisma, {
     usuarioId: Number(session.user.id),
     accion: "ACTUALIZAR",

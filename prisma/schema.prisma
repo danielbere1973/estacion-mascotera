@@ -405,7 +405,7 @@ model HistorialStockMayorista {
   excluidoScrapper     Boolean    @default(false)
   excluidoScrapperDesde DateTime? // cuándo se tildó (para el cartel "Hay exclusiones +1 semana")
   // Último día (inclusive) en que vale la exclusión; desde el día siguiente se destilda sola.
-  // null = "Eterno" (sin fecha de fin).
+  // Es obligatorio al excluir (null solo en los no excluidos).
   excluidoScrapperHasta DateTime? @db.Date
   // Columna "Comprar en": dónde conviene comprar el producto excluido (null = sin elegir).
   excluidoScrapperComprarEn ComprarEn?
