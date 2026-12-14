@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verificarTokenSyncHym } from "@/lib/hym-callback";
-import { calcularCambiosHym, aplicarCambioHym, generarExcelActualizadoHym } from "@/lib/hym-precios";
+import { calcularCambiosHym, aplicarCambioHym, generarExcelActualizadoHym, buscarProductosHuerfanosHym } from "@/lib/hym-precios";
 import { importarCostosMayoristaCore, type PosibleCodigoReasignado } from "@/lib/importar-costos-mayorista";
 import { sendTelegramMessage } from "@/lib/telegram";
 
@@ -124,6 +124,22 @@ export async function POST(req: NextRequest) {
       );
     }
   }
+
+  // Solo informativo: puede ser que HYM lo haya dado de baja, o que lo tengamos
+  // también de otro proveedor. No se toca precio/stock, es para que alguien lo revise.
+  try {
+    const huerfanos = await buscarProductosHuerfanosHym(config.storeId, config.accessToken, csvBuffer);
+    if (huerfanos.length > 0) {
+      partes.push(`- 👀 ${huerfanos.length} producto(s) con tag HM que ya no aparecen en el CSV de HYM de hoy (puede que HYM los haya dado de baja, o que los tengamos también de otro proveedor):`);
+      for (const h of huerfanos) {
+        partes.push(`   · ${h.skuInterno} - ${h.nombreTN}`);
+      }
+    }
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    partes.push(`- ⚠️ No se pudo chequear productos huérfanos de HYM: ${detalle}`);
+  }
+
   await sendTelegramMessage(partes.join("\n"));
 
   await prisma.sincronizacionHym.create({
