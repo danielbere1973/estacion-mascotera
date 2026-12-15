@@ -8,6 +8,8 @@ import {
 } from "@/lib/cashflow";
 import Link from "next/link";
 import { formatCurrency } from "@/lib/format";
+import { prisma } from "@/lib/prisma";
+import { GastosPieChart } from "@/components/gastos-pie-chart";
 import { aIso, hrefDetalle, rangoDesdeParams } from "./fechas";
 
 // Dashboard 2: cuadros de plata que entra y sale en el período. Mismo cálculo que Cashflow
@@ -59,12 +61,22 @@ export default async function Dashboard2Page({
   const params = await searchParams;
   const { desde, hasta, hastaExclusivo } = rangoDesdeParams(params);
   const detalle = (concepto: string, extra?: Record<string, string>) => hrefDetalle(concepto, desde, hasta, extra);
-  const [totales, pendientes, egresosPendientes, costoVendido] = await Promise.all([
+  const [totales, pendientes, egresosPendientes, costoVendido, gastosAgrupados] = await Promise.all([
     getTotalesPeriodo({ desde, hasta: hastaExclusivo }),
     getPendientesCobro({ desde, hasta: hastaExclusivo }),
     getEgresosPendientes({ desde, hasta: hastaExclusivo }),
     getCostoMercaderiaVendida({ desde, hasta: hastaExclusivo }),
+    // Gastos del período sumados por categoría, para la torta (misma fecha que los Gastos del Cashflow).
+    prisma.gasto.groupBy({
+      by: ["categoriaGasto"],
+      where: { fechaGasto: { gte: desde, lt: hastaExclusivo } },
+      _sum: { monto: true },
+    }),
   ]);
+  const gastosPorCategoria = gastosAgrupados.map((g) => ({
+    categoria: g.categoriaGasto,
+    monto: Number(g._sum.monto ?? 0),
+  }));
   const totalPendiente = pendientes.ventas.monto + pendientes.ventasInternas.monto;
   const ventasPendientes = pendientes.ventas.ventas + pendientes.ventasInternas.ventas;
   const etiquetaVentas = (n: number) => `${n} venta${n !== 1 ? "s" : ""}`;
@@ -194,6 +206,11 @@ export default async function Dashboard2Page({
         {cuadrosPendientes.map((c) => (
           <TarjetaCuadro key={c.label} c={c} />
         ))}
+      </div>
+
+      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <h2 className="mb-2 text-sm font-medium text-gray-700">Gastos por categoría</h2>
+        <GastosPieChart data={gastosPorCategoria} />
       </div>
     </div>
   );
