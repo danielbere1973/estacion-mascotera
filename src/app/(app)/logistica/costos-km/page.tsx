@@ -10,6 +10,7 @@ import {
   traerRecorridos,
 } from "@/lib/recorridos-logistica";
 import { BotonExportar } from "@/components/boton-exportar";
+import { sincronizarGastosViajes } from "@/lib/gastos-viajes";
 import { PestanasLogistica } from "../pestanas";
 import { ConfirmSubmitButton } from "@/components/confirm-button";
 import { eliminarViaje, guardarVehiculo } from "./actions";
@@ -61,6 +62,8 @@ export default async function CostosKmPage({
   await requireSinRestriccion("/logistica");
   const { soloLectura } = await perfilAcceso();
   const filtro = await searchParams;
+  // Los viajes que terminaron pasan a Gastos como Combustible (los vencidos no avisan cuando terminan).
+  await sincronizarGastosViajes();
 
   const [recorridos, conductores, clientes] = await Promise.all([
     traerRecorridos(filtro),

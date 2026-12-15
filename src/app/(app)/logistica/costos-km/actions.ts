@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { estadoSeguimiento } from "@/lib/seguimiento";
+import { sincronizarGastosViajes } from "@/lib/gastos-viajes";
 
 // Guarda el auto y el costo por km de un conductor (Logística > Costos/KM, solo Administradores).
 export async function guardarVehiculo(formData: FormData) {
@@ -36,7 +37,10 @@ export async function guardarVehiculo(formData: FormData) {
       create: { usuarioId, costoPorKm, auto },
     }),
   ]);
+  // Los viajes que esperaban un costo por km para pasar a Gastos.
+  await sincronizarGastosViajes();
   revalidatePath("/logistica/costos-km");
+  revalidatePath("/gastos");
 }
 
 // Elimina un viaje del listado de Costos/KM (solo Administradores). Uno en curso no se borra: el cliente
@@ -50,7 +54,10 @@ export async function eliminarViaje(formData: FormData) {
     select: { venceAt: true, finalizadoAt: true },
   });
   if (!viaje) throw new Error("El viaje ya no existe.");
-  if (estadoSeguimiento(viaje) === "ACTIVO") throw new Error("El viaje está en curso: dejá de compartir la ubicación antes de eliminarlo.");
+  if (estadoSeguimiento(viaje) === "ACTIVO")
+    throw new Error("El viaje está en curso: dejá de compartir la ubicación antes de eliminarlo.");
+  // Su gasto de Combustible (si lo tenía) se borra con el viaje (onDelete: Cascade).
   await prisma.seguimientoUbicacion.delete({ where: { id } });
   revalidatePath("/logistica/costos-km");
+  revalidatePath("/gastos");
 }
