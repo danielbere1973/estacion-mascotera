@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
+import { estadoSeguimiento } from "@/lib/seguimiento";
 
 // Guarda el auto y el costo por km de un conductor (Logística > Costos/KM, solo Administradores).
 export async function guardarVehiculo(formData: FormData) {
@@ -35,5 +36,21 @@ export async function guardarVehiculo(formData: FormData) {
       create: { usuarioId, costoPorKm, auto },
     }),
   ]);
+  revalidatePath("/logistica/costos-km");
+}
+
+// Elimina un viaje del listado de Costos/KM (solo Administradores). Uno en curso no se borra: el cliente
+// todavía está mirando el seguimiento.
+export async function eliminarViaje(formData: FormData) {
+  await requireAdmin("LOGISTICA");
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id) || id <= 0) throw new Error("Viaje inválido.");
+  const viaje = await prisma.seguimientoUbicacion.findUnique({
+    where: { id },
+    select: { venceAt: true, finalizadoAt: true },
+  });
+  if (!viaje) throw new Error("El viaje ya no existe.");
+  if (estadoSeguimiento(viaje) === "ACTIVO") throw new Error("El viaje está en curso: dejá de compartir la ubicación antes de eliminarlo.");
+  await prisma.seguimientoUbicacion.delete({ where: { id } });
   revalidatePath("/logistica/costos-km");
 }
