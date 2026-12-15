@@ -356,6 +356,7 @@ export async function getDashboardMetricsRestringido(rango: RangoFechas, proveed
 }
 
 export const CATEGORIAS_GASTO = [
+  "Combustible",
   "Logística",
   "Marketing",
   "Monotributo",
