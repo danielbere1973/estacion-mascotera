@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/permissions";
 import { DURACION_SEGUIMIENTO_MS } from "@/lib/seguimiento";
 import { sumarKm } from "@/lib/km-recorridos";
+import { sincronizarGastosViajes } from "@/lib/gastos-viajes";
 
 type Posicion = { latitud: number; longitud: number; precision: number | null };
 
@@ -67,7 +68,10 @@ export async function iniciarSeguimiento(clienteId: number, posicion: Posicion, 
     }),
   ]);
 
+  // El viaje anterior que se cerró recién (o alguno vencido) pasa a Gastos como Combustible.
+  await sincronizarGastosViajes();
   revalidatePath("/logistica");
+  revalidatePath("/gastos");
   return { ...seguimiento, clienteNombre: cliente.nombre, clienteTelefono: cliente.telefono };
 }
 
@@ -141,7 +145,9 @@ export async function finalizarSeguimiento(id: number) {
     where: { id, finalizadoAt: null },
     data: { finalizadoAt: new Date() },
   });
+  await sincronizarGastosViajes();
   revalidatePath("/logistica");
+  revalidatePath("/gastos");
 }
 
 export type VentaParaEntrega = { id: number; fecha: string; total: number };
