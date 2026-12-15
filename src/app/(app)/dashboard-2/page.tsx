@@ -83,6 +83,31 @@ export default async function Dashboard2Page({
     totalIngresos - costoVendido - desgloseEgresosSinCompras.reduce((acc, d) => acc + d.monto, 0);
   const pctRentabilidadSinStock = totalIngresos > 0 ? (rentabilidadSinStock / totalIngresos) * 100 : null;
 
+  const cuadroRentabilidad: Cuadro = {
+    label: "Rentabilidad Neta",
+    valor: rentabilidadNeta,
+    color: rentabilidadNeta >= 0 ? "text-green-700" : "text-red-600",
+    hint: "Total de Ingresos − Total de Egresos",
+    pct: pctRentabilidad,
+    desglose: [
+      { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
+      { label: "Total de Egresos", monto: -totalEgresos, href: detalle("egresos") },
+    ],
+  };
+  const cuadroRentabilidadSinStock: Cuadro = {
+    label: "Rentabilidad Neta sin stock",
+    valor: rentabilidadSinStock,
+    color: rentabilidadSinStock >= 0 ? "text-green-700" : "text-red-600",
+    hint: "Como la Rentabilidad Neta, pero en vez de todas las compras resta solo el costo de lo vendido: la mercadería que quedó en stock no resta",
+    pct: pctRentabilidadSinStock,
+    desglose: [
+      { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
+      { label: "Costo de lo vendido", monto: -costoVendido },
+      ...desgloseEgresosSinCompras.map((d) => ({ ...d, monto: -d.monto })),
+    ],
+  };
+
+  // Primera línea: ingresos, egresos y la rentabilidad sin stock.
   const cuadros: Cuadro[] = [
     {
       label: "Total de Ingresos",
@@ -98,21 +123,11 @@ export default async function Dashboard2Page({
       hint: "Plata que sale: compras de mercadería, comisiones de cobro y todos los gastos",
       desglose: desgloseEgresos,
     },
-    {
-      label: "Rentabilidad Neta",
-      valor: rentabilidadNeta,
-      color: rentabilidadNeta >= 0 ? "text-green-700" : "text-red-600",
-      hint: "Total de Ingresos − Total de Egresos",
-      pct: pctRentabilidad,
-      desglose: [
-        { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
-        { label: "Total de Egresos", monto: -totalEgresos, href: detalle("egresos") },
-      ],
-    },
+    cuadroRentabilidadSinStock,
   ];
 
-  // Segunda línea: lo que falta cobrar, lo que falta pagar y, debajo de la Rentabilidad Neta, la
-  // rentabilidad sin contar la mercadería que quedó en stock.
+  // Segunda línea: lo que falta cobrar, lo que falta pagar y, debajo de la rentabilidad sin stock, la
+  // Rentabilidad Neta (con todas las compras).
   const cuadrosPendientes: Cuadro[] = [
     {
       label: "Ingresos pendientes de cobro",
@@ -135,18 +150,7 @@ export default async function Dashboard2Page({
         href: detalle("comprasImpagas", { proveedor: String(p.proveedorId) }),
       })),
     },
-    {
-      label: "Rentabilidad Neta sin stock",
-      valor: rentabilidadSinStock,
-      color: rentabilidadSinStock >= 0 ? "text-green-700" : "text-red-600",
-      hint: "Como la Rentabilidad Neta, pero en vez de todas las compras resta solo el costo de lo vendido: la mercadería que quedó en stock no resta",
-      pct: pctRentabilidadSinStock,
-      desglose: [
-        { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
-        { label: "Costo de lo vendido", monto: -costoVendido },
-        ...desgloseEgresosSinCompras.map((d) => ({ ...d, monto: -d.monto })),
-      ],
-    },
+    cuadroRentabilidad,
   ];
 
   return (
