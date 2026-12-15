@@ -220,6 +220,33 @@ export async function getTotalesPeriodo(periodo: Periodo): Promise<Record<ClaveF
   return totales;
 }
 
+// Costo de la mercadería vendida en el período (ventas, incluidas las internas), para la
+// "Rentabilidad Neta sin stock" de Dashboard 2: a diferencia de Compras, no cuenta lo que se compró
+// y sigue en stock. Mismo criterio que el Dashboard (lib/metrics.ts):
+// - costo unitario guardado en la venta; si no lo tiene, el costo actual del producto;
+// - producto de consignación (RECIBIMOS con venta): costo + 1/3 de la ganancia (lo que le toca al socio).
+export async function getCostoMercaderiaVendida(periodo: Periodo): Promise<number> {
+  const detalles = await prisma.detalleVenta.findMany({
+    where: { venta: { fechaVenta: aRango(periodo) } },
+    select: {
+      cantidad: true,
+      precioVentaUnitario: true,
+      descuentoPorcentaje: true,
+      precioCostoUnitario: true,
+      producto: { select: { precioCostoUnitario: true } },
+      ventaConsignacion: { select: { detalle: { select: { precioCosto: true } } } },
+    },
+  });
+  return detalles.reduce((acc, d) => {
+    if (d.ventaConsignacion) {
+      const precioVenta = Number(d.precioVentaUnitario) * (1 - Number(d.descuentoPorcentaje ?? 0) / 100);
+      const costo = Number(d.ventaConsignacion.detalle.precioCosto);
+      return acc + d.cantidad * (costo + (precioVenta - costo) / 3);
+    }
+    return acc + d.cantidad * Number(d.precioCostoUnitario ?? d.producto.precioCostoUnitario);
+  }, 0);
+}
+
 // Años para el filtro: desde el primer movimiento cargado hasta el año actual.
 export async function getAniosCashflow(): Promise<number[]> {
   const [venta, compra, gasto] = await Promise.all([
