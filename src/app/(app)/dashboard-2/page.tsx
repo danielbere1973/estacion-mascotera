@@ -3,6 +3,7 @@ import {
   FILAS_INGRESO,
   getCostoMercaderiaVendida,
   getEgresosPendientes,
+  getEvolucionPeriodo,
   getPendientesCobro,
   getTotalesPeriodo,
 } from "@/lib/cashflow";
@@ -10,6 +11,7 @@ import Link from "next/link";
 import { formatCurrency } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { GastosPieChart } from "@/components/gastos-pie-chart";
+import { EvolucionChart } from "@/components/evolucion-chart";
 import { aIso, hrefDetalle, rangoDesdeParams } from "./fechas";
 
 // Dashboard 2: cuadros de plata que entra y sale en el período. Mismo cálculo que Cashflow
@@ -61,7 +63,7 @@ export default async function Dashboard2Page({
   const params = await searchParams;
   const { desde, hasta, hastaExclusivo } = rangoDesdeParams(params);
   const detalle = (concepto: string, extra?: Record<string, string>) => hrefDetalle(concepto, desde, hasta, extra);
-  const [totales, pendientes, egresosPendientes, costoVendido, gastosAgrupados] = await Promise.all([
+  const [totales, pendientes, egresosPendientes, costoVendido, gastosAgrupados, evolucion] = await Promise.all([
     getTotalesPeriodo({ desde, hasta: hastaExclusivo }),
     getPendientesCobro({ desde, hasta: hastaExclusivo }),
     getEgresosPendientes({ desde, hasta: hastaExclusivo }),
@@ -72,6 +74,7 @@ export default async function Dashboard2Page({
       where: { fechaGasto: { gte: desde, lt: hastaExclusivo } },
       _sum: { monto: true },
     }),
+    getEvolucionPeriodo({ desde, hasta: hastaExclusivo }),
   ]);
   const gastosPorCategoria = gastosAgrupados.map((g) => ({
     categoria: g.categoriaGasto,
@@ -208,9 +211,15 @@ export default async function Dashboard2Page({
         ))}
       </div>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-2 text-sm font-medium text-gray-700">Gastos por categoría</h2>
-        <GastosPieChart data={gastosPorCategoria} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-2 text-sm font-medium text-gray-700">Gastos por categoría</h2>
+          <GastosPieChart data={gastosPorCategoria} />
+        </div>
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-medium text-gray-700">Evolución de Ingresos, Egresos y Rentabilidad Neta sin stock</h2>
+          <EvolucionChart puntos={evolucion.puntos} agrupado={evolucion.agrupado} />
+        </div>
       </div>
     </div>
   );
