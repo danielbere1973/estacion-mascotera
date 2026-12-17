@@ -606,6 +606,7 @@ model PendienteCompraMayorista {
   estado        EstadoPendienteCompra @default(PENDIENTE)
   jobId         String?
   errorMotivo   String?
+  precioScrapeado Decimal?
   compraId      Int?
   creadoAt      DateTime              @default(now())
   actualizadoAt DateTime              @updatedAt

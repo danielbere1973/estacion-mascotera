@@ -9,8 +9,8 @@ import { eliminarVentaCore, calcularMontoCosto, agregarPagoVentaCore, editarPago
 import {
   registrarPendientesCompra,
   moverOCrearTarjetaCompraMayorista,
+  avisarPendientesHymPorTelegram,
 } from "@/lib/compras-mayoristas";
-import { ejecutarCorteCompraHym } from "@/lib/corte-compras-hym";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { registrarVenta } from "@/lib/registrar-venta";
 import { CanalVenta } from "@prisma/client";
@@ -364,7 +364,10 @@ export async function actualizarVenta(formData: FormData) {
       ...(detalleCambioCliente ? { detalle: detalleCambioCliente } : {}),
     });
 
-    const { huboPendienteHym, sinMapeoHym, conMapeoHym } = await registrarPendientesCompra(tx, productosStockNegativo);
+    const { huboPendienteHym, sinMapeoHym, conMapeoHym, productoIdsConMapeoHym } = await registrarPendientesCompra(
+      tx,
+      productosStockNegativo
+    );
 
     if (huboPendienteHym) {
       const venta = await tx.venta.findUniqueOrThrow({ where: { id }, include: { cliente: true } });
@@ -375,17 +378,15 @@ export async function actualizarVenta(formData: FormData) {
       });
     }
 
-    return { huboPendienteHym, sinMapeoHym, conMapeoHym };
+    return { huboPendienteHym, sinMapeoHym, conMapeoHym, productoIdsConMapeoHym };
   });
 
   const avisoStockManual = resultado.huboPendienteHym
-    ? `\n\n⚠️ ${resultado.conMapeoHym.join(", ")} se quedó sin stock — ya arrancó la compra automática a HYM, te aviso cuando esté confirmada.`
+    ? `\n\n⚠️ ${resultado.conMapeoHym.join(", ")} se quedó sin stock — te aviso aparte qué hacer con HYM.`
     : "";
   if (resultado.huboPendienteHym) {
     await sendTelegramMessage(`🧾 Venta #${id} editada${avisoStockManual}`);
-    ejecutarCorteCompraHym().catch((error) =>
-      console.error("actualizarVenta: error disparando corte de compras HYM inmediato", error)
-    );
+    await avisarPendientesHymPorTelegram(resultado.productoIdsConMapeoHym);
   }
   if (resultado.sinMapeoHym.length > 0) {
     await sendTelegramMessage(

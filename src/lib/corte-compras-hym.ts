@@ -70,18 +70,23 @@ export async function armarPreviewCorteHym(): Promise<PreviewCorteHym> {
 
 // Junta las líneas PENDIENTE de compra a HYM, las marca EN_PROCESO y le pasa
 // el lote al servicio Python (que arma el carrito en el sitio de HYM, sin
-// confirmar la compra). Se dispara inmediatamente después de cada venta que
-// genera un pendiente nuevo; el cron diario de las 12:00 queda como respaldo
-// por si el disparo inmediato falla (ngrok caído, timeout, etc.). `excluirLineaIds`
-// permite sacar líneas puntuales (ej. desde la vista previa de Telegram, cuando
-// Daniel prefiere comprar ese producto en otro lado aunque HYM lo tenga).
-export async function ejecutarCorteCompraHym(excluirLineaIds: number[] = []): Promise<ResultadoCorteCompraHym> {
+// confirmar la compra: la Compra en el sistema se crea recién cuando alguien
+// confirma por Telegram que de verdad se compró, no automáticamente cuando el
+// scraper arma el carrito). Se dispara desde "Forzar corte HYM" en Tablero de
+// Control, desde el botón "📦 Enviar a HYM" de una línea individual, o desde
+// la vista previa de Telegram. `excluirLineaIds` permite sacar líneas puntuales
+// (ej. cuando Daniel prefiere comprar ese producto en otro lado aunque HYM lo tenga).
+export async function ejecutarCorteCompraHym(
+  excluirLineaIds: number[] = [],
+  soloLineaIds?: number[]
+): Promise<ResultadoCorteCompraHym> {
   await reactivarPendientesTrabados();
 
   const pendientes = await prisma.pendienteCompraMayorista.findMany({
     where: {
       estado: "PENDIENTE",
       proveedorId: HYM_PROVEEDOR_ID,
+      ...(soloLineaIds ? { id: { in: soloLineaIds } } : {}),
       ...(excluirLineaIds.length > 0 ? { id: { notIn: excluirLineaIds } } : {}),
     },
     include: { producto: { select: { nombre: true, skuInterno: true } } },
@@ -162,9 +167,9 @@ export async function ejecutarCorteCompraHym(excluirLineaIds: number[] = []): Pr
     return { ok: false, error: "No se pudo iniciar el job" };
   }
 
-  await sendTelegramMessage(`🛒 Corte de compras HYM iniciado: ${items.length} línea(s).`, {
-    botones: [[{ text: "📦 Ya confirmé la compra en HYM (mover tarjetas)", callback_data: `mover_tarjetas_hym:${jobId}` }]],
-  });
+  await sendTelegramMessage(
+    `🛒 Corte de compras HYM iniciado: ${items.length} línea(s). Te aviso cuando el scraper termine de armar el carrito.`
+  );
 
   return { ok: true, items: items.length, jobId };
 }

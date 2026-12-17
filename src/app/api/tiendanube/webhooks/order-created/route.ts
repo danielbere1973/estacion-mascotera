@@ -8,8 +8,8 @@ import {
   registrarPendientesCompra,
   moverOCrearTarjetaCompraMayorista,
   crearTarjetaIngresoOrden,
+  avisarPendientesHymPorTelegram,
 } from "@/lib/compras-mayoristas";
-import { ejecutarCorteCompraHym } from "@/lib/corte-compras-hym";
 
 const USUARIO_SISTEMA_EMAIL = "sistema-tiendanube@estacionmascotera.com.ar";
 
@@ -162,6 +162,7 @@ export async function POST(req: NextRequest) {
   let clienteId: number;
   let productosStockNegativo: { productoId: number; nombre: string; stockActual: number; faltante: number }[];
   let huboPendienteHym: boolean;
+  let productoIdsConMapeoHym: number[];
   try {
     const resultado = await prisma.$transaction(async (tx) => {
       const cliente = await buscarOCrearCliente(tx, {
@@ -207,19 +208,24 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { huboPendienteHym } = await registrarPendientesCompra(tx, venta.productosStockNegativo);
+      const { huboPendienteHym, productoIdsConMapeoHym } = await registrarPendientesCompra(
+        tx,
+        venta.productosStockNegativo
+      );
 
       return {
         ventaId: venta.ventaId,
         clienteId: cliente.clienteId,
         productosStockNegativo: venta.productosStockNegativo,
         huboPendienteHym,
+        productoIdsConMapeoHym,
       };
     });
     ventaId = resultado.ventaId;
     clienteId = resultado.clienteId;
     productosStockNegativo = resultado.productosStockNegativo;
     huboPendienteHym = resultado.huboPendienteHym;
+    productoIdsConMapeoHym = resultado.productoIdsConMapeoHym;
   } catch (error) {
     console.error(`order-created: error creando venta para pedido ${pedido.number}`, error);
     await sendTelegramMessage(
@@ -245,9 +251,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (huboPendienteHym) {
-    ejecutarCorteCompraHym().catch((error) =>
-      console.error("order-created: error disparando corte de compras HYM inmediato", error)
-    );
+    await avisarPendientesHymPorTelegram(productoIdsConMapeoHym);
   }
 
   const avisoSkus =
@@ -257,7 +261,7 @@ export async function POST(req: NextRequest) {
   const avisoStock =
     productosStockNegativo.length > 0
       ? huboPendienteHym
-        ? `\n\n⚠️ ${productosStockNegativo.map((p) => p.nombre).join(", ")} se quedó sin stock — ya arrancó la compra automática a HYM, te aviso cuando esté confirmada.`
+        ? `\n\n⚠️ ${productosStockNegativo.map((p) => p.nombre).join(", ")} se quedó sin stock — te aviso aparte qué hacer con HYM.`
         : `\n\n⚠️ ${productosStockNegativo.map((p) => p.nombre).join(", ")} se quedó sin stock y no tiene proveedor mayorista cargado — hay que reponerlo a mano.`
       : "\n\n✅ Hay stock de todo, ya podés preparar el envío.";
   await sendTelegramMessage(
