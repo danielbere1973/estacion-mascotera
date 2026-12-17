@@ -20,7 +20,7 @@ export type ProductoCatalogoHym = {
   skuInterno: string | null;
   activo: boolean; // false: ya no viene en el CSV de HYM (se muestra solo si está tildado)
   excluido: boolean;
-  hasta: string | null; // último día de la exclusión ("aaaa-mm-dd"); null = "Eterno"
+  hasta: string | null; // último día de la exclusión ("aaaa-mm-dd"); null = sin fecha (no excluido o recién tildado)
   fechaExcluido: string | null; // ISO: última vez que se tildó (no se edita; se conserva al destildar)
   comprarEn: ComprarEn | null; // columna "Comprar en" (se conserva al destildar)
 };
@@ -78,8 +78,9 @@ const normalizar = (t: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
-// Columna "Hasta": último día de la exclusión o "Eterno". La fecha se guarda apenas queda
+// Columna "Hasta": último día de la exclusión (obligatorio). La fecha se guarda apenas queda
 // completa (y no es anterior a hoy); si se deja a medio escribir, vuelve a la guardada.
+// Recién tildado (sin fecha), la exclusión no se guarda hasta que se elige el día.
 function CeldaHasta({
   nombre,
   hasta,
@@ -91,14 +92,14 @@ function CeldaHasta({
   hasta: string | null;
   hoy: string;
   deshabilitada: boolean;
-  onGuardar: (hasta: string | null) => void;
+  onGuardar: (hasta: string) => void;
 }) {
   const [borrador, setBorrador] = useState<string | null>(null);
   const valor = borrador ?? hasta ?? "";
-  const eterno = hasta === null;
+  const falta = hasta === null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="space-y-0.5">
       <input
         type="date"
         value={valor}
@@ -113,24 +114,14 @@ function CeldaHasta({
           }
         }}
         onBlur={() => setBorrador(null)}
+        required
+        aria-invalid={falta}
         aria-label={`Exclusión de ${nombre} hasta el día`}
         className={`w-[8.5rem] rounded-md border px-1.5 py-1 text-xs disabled:opacity-50 ${
-          eterno ? "border-gray-200 text-gray-400" : "border-orange-300 text-gray-900"
+          falta ? "border-red-500 bg-red-50 text-gray-500 ring-1 ring-red-400" : "border-orange-300 text-gray-900"
         }`}
       />
-      <button
-        type="button"
-        disabled={deshabilitada || eterno}
-        onClick={() => onGuardar(null)}
-        title="Sin fecha de fin"
-        className={`rounded-md px-2 py-1 text-xs font-medium ${
-          eterno
-            ? "bg-orange-500 text-white"
-            : "border border-gray-300 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-50"
-        }`}
-      >
-        Eterno
-      </button>
+      {falta && <p className="text-xs font-medium text-red-600">Elegí la fecha Hasta para excluirlo</p>}
     </div>
   );
 }
@@ -144,6 +135,8 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   // "Fecha Excluído" de los que se tildan en esta pantalla (el servidor guarda la misma).
   const [fechas, setFechas] = useState<Record<number, string | null>>({});
   const [comprasEn, setComprasEn] = useState<Record<number, ComprarEn | null>>({});
+  // Tildados en esta pantalla que todavía no tienen fecha "Hasta": no se guardan hasta elegirla.
+  const [pendientes, setPendientes] = useState<Set<number>>(new Set());
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   // "Precio hoy publicado" por SKU interno (null mientras se lee Tiendanube).
@@ -165,12 +158,19 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
   const visibles = useMemo(() => {
     const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
     return productos.filter((p) => {
-      if (soloExcluidos && !(marcas[p.id] ?? p.excluido)) return false;
+      if (soloExcluidos && !(marcas[p.id] ?? p.excluido) && !pendientes.has(p.id)) return false;
       if (!palabras.length) return true;
       const texto = normalizar([p.nombre, p.tamanio, p.codigo, p.skuInterno].filter(Boolean).join(" "));
       return palabras.every((w) => texto.includes(w));
     });
-  }, [productos, busqueda, soloExcluidos, marcas]);
+  }, [productos, busqueda, soloExcluidos, marcas, pendientes]);
+
+  const quitarPendiente = (id: number) =>
+    setPendientes((s) => {
+      const sig = new Set(s);
+      sig.delete(id);
+      return sig;
+    });
 
   const hastaDe = (p: ProductoCatalogoHym) => (p.id in hastas ? hastas[p.id] : p.hasta);
   const fechaExcluidoDe = (p: ProductoCatalogoHym) => (p.id in fechas ? fechas[p.id] : p.fechaExcluido);
@@ -196,28 +196,53 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
     }
   }
 
+  // Tildar no guarda nada: la fila queda pendiente hasta que se elige la fecha "Hasta"
+  // (obligatoria). Destildar una pendiente la descarta; destildar una guardada la guarda.
   function alternar(p: ProductoCatalogoHym) {
-    const nuevo = !excluidoDe(p);
+    if (pendientes.has(p.id)) return quitarPendiente(p.id);
+    if (!excluidoDe(p)) {
+      setError(null);
+      setPendientes((s) => new Set(s).add(p.id));
+      return;
+    }
     const hastaAnterior = hastaDe(p);
-    const fechaAnterior = fechaExcluidoDe(p);
-    // Al tildar o destildar, la fecha vuelve a "Eterno". Al tildar, "Fecha Excluído" pasa a hoy.
     return guardar(
       p,
       () => {
-        setMarcas((m) => ({ ...m, [p.id]: nuevo }));
+        setMarcas((m) => ({ ...m, [p.id]: false }));
         setHastas((h) => ({ ...h, [p.id]: null }));
-        if (nuevo) setFechas((f) => ({ ...f, [p.id]: new Date().toISOString() }));
       },
       () => {
-        setMarcas((m) => ({ ...m, [p.id]: !nuevo }));
+        setMarcas((m) => ({ ...m, [p.id]: true }));
         setHastas((h) => ({ ...h, [p.id]: hastaAnterior }));
-        setFechas((f) => ({ ...f, [p.id]: fechaAnterior }));
       },
-      () => marcarExclusionScrapper(p.id, nuevo),
+      () => marcarExclusionScrapper(p.id, false),
     );
   }
 
-  function cambiarHasta(p: ProductoCatalogoHym, hasta: string | null) {
+  // Elegida la fecha de una fila pendiente, se guarda la exclusión. "Fecha Excluído" pasa a hoy.
+  function excluirHasta(p: ProductoCatalogoHym, hasta: string) {
+    const fechaAnterior = fechaExcluidoDe(p);
+    return guardar(
+      p,
+      () => {
+        quitarPendiente(p.id);
+        setMarcas((m) => ({ ...m, [p.id]: true }));
+        setHastas((h) => ({ ...h, [p.id]: hasta }));
+        setFechas((f) => ({ ...f, [p.id]: new Date().toISOString() }));
+      },
+      () => {
+        setPendientes((s) => new Set(s).add(p.id));
+        setMarcas((m) => ({ ...m, [p.id]: false }));
+        setHastas((h) => ({ ...h, [p.id]: null }));
+        setFechas((f) => ({ ...f, [p.id]: fechaAnterior }));
+      },
+      () => marcarExclusionScrapper(p.id, true, hasta),
+    );
+  }
+
+  function cambiarHasta(p: ProductoCatalogoHym, hasta: string) {
+    if (pendientes.has(p.id)) return excluirHasta(p, hasta);
     const anterior = hastaDe(p);
     return guardar(
       p,
@@ -290,7 +315,8 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
           </thead>
           <tbody className="divide-y divide-gray-100">
             {visibles.map((p, i) => {
-              const excluido = excluidoDe(p);
+              const pendiente = pendientes.has(p.id); // tildado sin fecha "Hasta" (todavía no se guardó)
+              const excluido = excluidoDe(p) || pendiente;
               const fechaExcluido = fechaCorta(fechaExcluidoDe(p));
               const publicado = p.skuInterno && precios ? precios[p.skuInterno.toUpperCase()] ?? null : null;
               const textoPublicado = publicado ? `${pesos(publicado.precio)}${publicado.oferta ? " (oferta)" : ""}` : null;
@@ -352,7 +378,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                       <div className="space-y-1">
                         <CeldaHasta
                           nombre={p.nombre}
-                          hasta={hastaDe(p)}
+                          hasta={pendiente ? null : hastaDe(p)}
                           hoy={hoy}
                           deshabilitada={guardando.has(p.id)}
                           onGuardar={(h) => cambiarHasta(p, h)}
@@ -363,7 +389,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                           <CeldaComprarEn
                             nombre={p.nombre}
                             comprarEn={comprarEnDe(p)}
-                            deshabilitada={guardando.has(p.id)}
+                            deshabilitada={guardando.has(p.id) || pendiente}
                             onGuardar={(c) => cambiarComprarEn(p, c)}
                           />
                         </label>
@@ -380,7 +406,7 @@ export function TablaExclusiones({ productos, hoy }: { productos: ProductoCatalo
                       <CeldaComprarEn
                         nombre={p.nombre}
                         comprarEn={comprarEnDe(p)}
-                        deshabilitada={guardando.has(p.id)}
+                        deshabilitada={guardando.has(p.id) || pendiente}
                         onGuardar={(c) => cambiarComprarEn(p, c)}
                       />
                     ) : (

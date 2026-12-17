@@ -14,8 +14,17 @@ export function fechaIsoADate(iso: string): Date {
   return new Date(`${iso}T00:00:00.000Z`);
 }
 
+// La fecha "Hasta" de una exclusión es obligatoria: "aaaa-mm-dd" válida y no anterior a hoy.
+export function validarHastaExclusion(hasta: string | null | undefined): asserts hasta is string {
+  if (!hasta) throw new Error("Falta la fecha Hasta de la exclusión.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta) || Number.isNaN(fechaIsoADate(hasta).getTime())) {
+    throw new Error("Fecha Hasta inválida.");
+  }
+  if (hasta < hoyArgentinaIso()) throw new Error("La fecha Hasta no puede ser anterior a hoy.");
+}
+
 // Scrapper › Exclusiones: cada exclusión vale hasta el día indicado en
-// excluidoScrapperHasta inclusive (null = "Eterno"). Desde el día siguiente se destilda
+// excluidoScrapperHasta inclusive (es obligatorio al excluir). Desde el día siguiente se destilda
 // sola. Se llama antes de leer las exclusiones (sync diario de HYM, la pantalla de
 // Exclusiones y "Aplicar a Exclusiones"), así nunca se usa una exclusión vencida.
 // Devuelve cuántas destildó.

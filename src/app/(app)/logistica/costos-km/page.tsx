@@ -10,8 +10,10 @@ import {
   traerRecorridos,
 } from "@/lib/recorridos-logistica";
 import { BotonExportar } from "@/components/boton-exportar";
+import { sincronizarGastosViajes } from "@/lib/gastos-viajes";
 import { PestanasLogistica } from "../pestanas";
-import { guardarVehiculo } from "./actions";
+import { ConfirmSubmitButton } from "@/components/confirm-button";
+import { eliminarViaje, guardarVehiculo } from "./actions";
 
 const fechaHora = new Intl.DateTimeFormat("es-AR", {
   day: "2-digit",
@@ -33,6 +35,23 @@ const ESTADO_CLASE = {
   VENCIDO: "bg-amber-100 text-amber-700",
 } as const;
 
+// Cruz para eliminar un viaje (solo Administradores y si no está en curso), con confirmación.
+function BotonEliminarViaje({ id, cliente }: { id: number; cliente: string }) {
+  return (
+    <form action={eliminarViaje} className="inline-flex">
+      <input type="hidden" name="id" value={id} />
+      <ConfirmSubmitButton
+        confirmMessage={`¿Seguro que querés eliminar el viaje a ${cliente}? No se puede deshacer.`}
+        aria-label={`Eliminar viaje a ${cliente}`}
+        title="Eliminar viaje"
+        className="flex h-7 w-7 items-center justify-center rounded-md text-lg leading-none text-gray-400 hover:bg-red-50 hover:text-red-600"
+      >
+        ×
+      </ConfirmSubmitButton>
+    </form>
+  );
+}
+
 // Logística > Costos/KM: km recorridos en cada ubicación compartida y su costo estimado.
 export default async function CostosKmPage({
   searchParams,
@@ -43,6 +62,8 @@ export default async function CostosKmPage({
   await requireSinRestriccion("/logistica");
   const { soloLectura } = await perfilAcceso();
   const filtro = await searchParams;
+  // Los viajes que terminaron pasan a Gastos como Combustible (los vencidos no avisan cuando terminan).
+  await sincronizarGastosViajes();
 
   const [recorridos, conductores, clientes] = await Promise.all([
     traerRecorridos(filtro),
@@ -205,7 +226,10 @@ export default async function CostosKmPage({
             </div>
             <div className="mt-1 flex items-center justify-between text-xs text-gray-500">
               <span>{formatoDuracion(r.minutos)}</span>
-              <span className={`rounded-full px-2 py-0.5 ${ESTADO_CLASE[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>
+              <span className="flex items-center gap-1">
+                <span className={`rounded-full px-2 py-0.5 ${ESTADO_CLASE[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>
+                {!soloLectura && r.estado !== "ACTIVO" && <BotonEliminarViaje id={r.id} cliente={r.cliente} />}
+              </span>
             </div>
           </li>
         ))}
@@ -224,6 +248,7 @@ export default async function CostosKmPage({
               <th className="px-2.5 py-2 text-right">Km</th>
               <th className="px-2.5 py-2 text-right">Costo</th>
               <th className="px-2.5 py-2">Estado</th>
+              {!soloLectura && <th className="w-8 px-1 py-2" aria-label="Eliminar" />}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -258,6 +283,11 @@ export default async function CostosKmPage({
                 <td className="whitespace-nowrap px-2.5 py-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs ${ESTADO_CLASE[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>
                 </td>
+                {!soloLectura && (
+                  <td className="px-1 py-1.5 text-right">
+                    {r.estado !== "ACTIVO" && <BotonEliminarViaje id={r.id} cliente={r.cliente} />}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

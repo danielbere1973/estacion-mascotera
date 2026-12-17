@@ -1,6 +1,17 @@
-import { FILAS_EGRESO, FILAS_INGRESO, getEgresosPendientes, getPendientesCobro, getTotalesPeriodo } from "@/lib/cashflow";
+import {
+  FILAS_EGRESO,
+  FILAS_INGRESO,
+  getCostoMercaderiaVendida,
+  getEgresosPendientes,
+  getEvolucionPeriodo,
+  getPendientesCobro,
+  getTotalesPeriodo,
+} from "@/lib/cashflow";
 import Link from "next/link";
 import { formatCurrency } from "@/lib/format";
+import { prisma } from "@/lib/prisma";
+import { GastosPieChart } from "@/components/gastos-pie-chart";
+import { EvolucionChart } from "@/components/evolucion-chart";
 import { aIso, hrefDetalle, rangoDesdeParams } from "./fechas";
 
 // Dashboard 2: cuadros de plata que entra y sale en el período. Mismo cálculo que Cashflow
@@ -11,8 +22,8 @@ type Cuadro = {
   color: string;
   hint: string;
   pct?: number | null;
-  // Cada línea linkea al listado de lo que suma (Dashboard 2 › detalle).
-  desglose: { label: string; monto: number; href: string }[];
+  // Cada línea linkea al listado de lo que suma (Dashboard 2 › detalle), si lo tiene.
+  desglose: { label: string; monto: number; href?: string }[];
 };
 
 function TarjetaCuadro({ c }: { c: Cuadro }) {
@@ -29,7 +40,11 @@ function TarjetaCuadro({ c }: { c: Cuadro }) {
           {c.desglose.map((d) => (
             <div key={d.label} className="flex justify-between gap-2">
               <dt>
-                <Link href={d.href} className="text-blue-700 hover:underline">{d.label}</Link>
+                {d.href ? (
+                  <Link href={d.href} className="text-blue-700 hover:underline">{d.label}</Link>
+                ) : (
+                  <span className="text-gray-600">{d.label}</span>
+                )}
               </dt>
               <dd className="tabular-nums text-gray-700">{formatCurrency(d.monto)}</dd>
             </div>
@@ -48,11 +63,23 @@ export default async function Dashboard2Page({
   const params = await searchParams;
   const { desde, hasta, hastaExclusivo } = rangoDesdeParams(params);
   const detalle = (concepto: string, extra?: Record<string, string>) => hrefDetalle(concepto, desde, hasta, extra);
-  const [totales, pendientes, egresosPendientes] = await Promise.all([
+  const [totales, pendientes, egresosPendientes, costoVendido, gastosAgrupados, evolucion] = await Promise.all([
     getTotalesPeriodo({ desde, hasta: hastaExclusivo }),
     getPendientesCobro({ desde, hasta: hastaExclusivo }),
     getEgresosPendientes({ desde, hasta: hastaExclusivo }),
+    getCostoMercaderiaVendida({ desde, hasta: hastaExclusivo }),
+    // Gastos del período sumados por categoría, para la torta (misma fecha que los Gastos del Cashflow).
+    prisma.gasto.groupBy({
+      by: ["categoriaGasto"],
+      where: { fechaGasto: { gte: desde, lt: hastaExclusivo } },
+      _sum: { monto: true },
+    }),
+    getEvolucionPeriodo({ desde, hasta: hastaExclusivo }),
   ]);
+  const gastosPorCategoria = gastosAgrupados.map((g) => ({
+    categoria: g.categoriaGasto,
+    monto: Number(g._sum.monto ?? 0),
+  }));
   const totalPendiente = pendientes.ventas.monto + pendientes.ventasInternas.monto;
   const ventasPendientes = pendientes.ventas.ventas + pendientes.ventasInternas.ventas;
   const etiquetaVentas = (n: number) => `${n} venta${n !== 1 ? "s" : ""}`;
@@ -64,6 +91,38 @@ export default async function Dashboard2Page({
   const rentabilidadNeta = totalIngresos - totalEgresos;
   const pctRentabilidad = totalIngresos > 0 ? (rentabilidadNeta / totalIngresos) * 100 : null;
 
+  // Rentabilidad sin stock: en lugar de todas las compras del período resta solo el costo de lo
+  // vendido, así la mercadería que se compró y sigue en stock no baja la rentabilidad.
+  const desgloseEgresosSinCompras = desgloseEgresos.filter((_, i) => FILAS_EGRESO[i].clave !== "compras");
+  const rentabilidadSinStock =
+    totalIngresos - costoVendido - desgloseEgresosSinCompras.reduce((acc, d) => acc + d.monto, 0);
+  const pctRentabilidadSinStock = totalIngresos > 0 ? (rentabilidadSinStock / totalIngresos) * 100 : null;
+
+  const cuadroRentabilidad: Cuadro = {
+    label: "Rentabilidad Neta",
+    valor: rentabilidadNeta,
+    color: rentabilidadNeta >= 0 ? "text-green-700" : "text-red-600",
+    hint: "Total de Ingresos − Total de Egresos",
+    pct: pctRentabilidad,
+    desglose: [
+      { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
+      { label: "Total de Egresos", monto: -totalEgresos, href: detalle("egresos") },
+    ],
+  };
+  const cuadroRentabilidadSinStock: Cuadro = {
+    label: "Rentabilidad Neta sin stock",
+    valor: rentabilidadSinStock,
+    color: rentabilidadSinStock >= 0 ? "text-green-700" : "text-red-600",
+    hint: "Como la Rentabilidad Neta, pero en vez de todas las compras resta solo el costo de lo vendido: la mercadería que quedó en stock no resta",
+    pct: pctRentabilidadSinStock,
+    desglose: [
+      { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
+      { label: "Costo de lo vendido", monto: -costoVendido },
+      ...desgloseEgresosSinCompras.map((d) => ({ ...d, monto: -d.monto })),
+    ],
+  };
+
+  // Primera línea: ingresos, egresos y la rentabilidad sin stock.
   const cuadros: Cuadro[] = [
     {
       label: "Total de Ingresos",
@@ -79,20 +138,11 @@ export default async function Dashboard2Page({
       hint: "Plata que sale: compras de mercadería, comisiones de cobro y todos los gastos",
       desglose: desgloseEgresos,
     },
-    {
-      label: "Rentabilidad Neta",
-      valor: rentabilidadNeta,
-      color: rentabilidadNeta >= 0 ? "text-green-700" : "text-red-600",
-      hint: "Total de Ingresos − Total de Egresos",
-      pct: pctRentabilidad,
-      desglose: [
-        { label: "Total de Ingresos", monto: totalIngresos, href: detalle("ingresos") },
-        { label: "Total de Egresos", monto: -totalEgresos, href: detalle("egresos") },
-      ],
-    },
+    cuadroRentabilidadSinStock,
   ];
 
-  // Segunda línea: lo que falta cobrar (izquierda) y lo que falta pagar (derecha).
+  // Segunda línea: lo que falta cobrar, lo que falta pagar y, debajo de la rentabilidad sin stock, la
+  // Rentabilidad Neta (con todas las compras).
   const cuadrosPendientes: Cuadro[] = [
     {
       label: "Ingresos pendientes de cobro",
@@ -115,6 +165,7 @@ export default async function Dashboard2Page({
         href: detalle("comprasImpagas", { proveedor: String(p.proveedorId) }),
       })),
     },
+    cuadroRentabilidad,
   ];
 
   return (
@@ -158,6 +209,17 @@ export default async function Dashboard2Page({
         {cuadrosPendientes.map((c) => (
           <TarjetaCuadro key={c.label} c={c} />
         ))}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-2 text-sm font-medium text-gray-700">Gastos por categoría</h2>
+          <GastosPieChart data={gastosPorCategoria} />
+        </div>
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-medium text-gray-700">Evolución de Ingresos, Egresos y Rentabilidad Neta sin stock</h2>
+          <EvolucionChart puntos={evolucion.puntos} agrupado={evolucion.agrupado} />
+        </div>
       </div>
     </div>
   );

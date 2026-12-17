@@ -220,6 +220,87 @@ export async function getTotalesPeriodo(periodo: Periodo): Promise<Record<ClaveF
   return totales;
 }
 
+// Costo de la mercadería vendida en el período (ventas, incluidas las internas), para la
+// "Rentabilidad Neta sin stock" de Dashboard 2: a diferencia de Compras, no cuenta lo que se compró
+// y sigue en stock. Mismo criterio que el Dashboard (lib/metrics.ts):
+// - costo unitario guardado en la venta; si no lo tiene, el costo actual del producto;
+// - producto de consignación (RECIBIMOS con venta): costo + 1/3 de la ganancia (lo que le toca al socio).
+export async function getCostoMercaderiaVendida(periodo: Periodo): Promise<number> {
+  const costos = await getCostosVendidos(periodo);
+  return costos.reduce((acc, c) => acc + c.monto, 0);
+}
+
+// Costo de cada detalle vendido en el período, con la fecha de su venta.
+async function getCostosVendidos(periodo: Periodo): Promise<{ fecha: Date; monto: number }[]> {
+  const detalles = await prisma.detalleVenta.findMany({
+    where: { venta: { fechaVenta: aRango(periodo) } },
+    select: {
+      cantidad: true,
+      precioVentaUnitario: true,
+      descuentoPorcentaje: true,
+      precioCostoUnitario: true,
+      venta: { select: { fechaVenta: true } },
+      producto: { select: { precioCostoUnitario: true } },
+      ventaConsignacion: { select: { detalle: { select: { precioCosto: true } } } },
+    },
+  });
+  return detalles.map((d) => {
+    if (d.ventaConsignacion) {
+      const precioVenta = Number(d.precioVentaUnitario) * (1 - Number(d.descuentoPorcentaje ?? 0) / 100);
+      const costo = Number(d.ventaConsignacion.detalle.precioCosto);
+      return { fecha: d.venta.fechaVenta, monto: d.cantidad * (costo + (precioVenta - costo) / 3) };
+    }
+    return { fecha: d.venta.fechaVenta, monto: d.cantidad * Number(d.precioCostoUnitario ?? d.producto.precioCostoUnitario) };
+  });
+}
+
+// Evolución del período para el gráfico de líneas de Dashboard 2: Ingresos, Egresos y Rentabilidad Neta
+// sin stock (mismos cálculos que sus cuadros) por día, o por mes si el período pasa de 62 días.
+// Días y meses en UTC, como el resto del Cashflow.
+export type PuntoEvolucion = { etiqueta: string; ingresos: number; egresos: number; rentabilidadSinStock: number };
+export async function getEvolucionPeriodo(periodo: { desde: Date; hasta: Date }): Promise<{
+  agrupado: "dia" | "mes";
+  puntos: PuntoEvolucion[];
+}> {
+  const [movimientos, costosVendidos] = await Promise.all([getMovimientosPeriodo(periodo), getCostosVendidos(periodo)]);
+  const DIA = 24 * 60 * 60 * 1000;
+  const agrupado = (periodo.hasta.getTime() - periodo.desde.getTime()) / DIA > 62 ? "mes" : "dia";
+  const clave = (f: Date) => f.toISOString().slice(0, agrupado === "mes" ? 7 : 10);
+
+  // Todos los días/meses del período, aunque no tengan movimientos (la línea no salta huecos).
+  const puntos = new Map<string, { ingresos: number; egresos: number; compras: number; costoVendido: number }>();
+  for (let t = periodo.desde.getTime(); t < periodo.hasta.getTime(); t += DIA) {
+    const k = clave(new Date(t));
+    if (!puntos.has(k)) puntos.set(k, { ingresos: 0, egresos: 0, compras: 0, costoVendido: 0 });
+  }
+  const esIngreso = new Set<ClaveFila>(FILAS_INGRESO.map((f) => f.clave));
+  for (const m of movimientos) {
+    const p = puntos.get(clave(m.fecha));
+    if (!p) continue;
+    if (esIngreso.has(m.clave)) p.ingresos += m.monto;
+    else {
+      p.egresos += m.monto;
+      if (m.clave === "compras") p.compras += m.monto;
+    }
+  }
+  for (const c of costosVendidos) {
+    const p = puntos.get(clave(c.fecha));
+    if (p) p.costoVendido += c.monto;
+  }
+
+  const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  return {
+    agrupado,
+    puntos: [...puntos].map(([k, p]) => ({
+      etiqueta: agrupado === "mes" ? `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}` : `${k.slice(8, 10)}/${k.slice(5, 7)}`,
+      ingresos: p.ingresos,
+      egresos: p.egresos,
+      // Igual que el cuadro: ingresos − costo de lo vendido − egresos sin las compras.
+      rentabilidadSinStock: p.ingresos - p.costoVendido - (p.egresos - p.compras),
+    })),
+  };
+}
+
 // Años para el filtro: desde el primer movimiento cargado hasta el año actual.
 export async function getAniosCashflow(): Promise<number[]> {
   const [venta, compra, gasto] = await Promise.all([

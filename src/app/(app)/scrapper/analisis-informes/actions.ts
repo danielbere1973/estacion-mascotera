@@ -4,7 +4,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
-import { vencerExclusionesScrapper } from "@/lib/exclusiones-scrapper";
+import { fechaIsoADate, validarHastaExclusion, vencerExclusionesScrapper } from "@/lib/exclusiones-scrapper";
 import { TAG_CACHE_TIENDANUBE } from "@/lib/tiendanube-cache";
 import {
   actualizarPrecioVarianteTiendanube,
@@ -109,9 +109,15 @@ export type ResultadoCambioTN = {
 // "Impactar cambios en TN": publica el precio nuevo en cada variante elegida. Relee la
 // variante justo antes para cambiar el precio que se ve hoy (promocional si está en oferta)
 // y deja registro de cada cambio en el log de actividad.
-export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Promise<ResultadoCambioTN[]> {
+// hastaExclusion: último día ("aaaa-mm-dd") de las exclusiones nuevas; obligatorio si
+// alguna fila tiene "Aplicar a Exclusiones".
+export async function impactarPreciosTiendanube(
+  cambios: CambioPrecioTN[],
+  hastaExclusion: string | null = null,
+): Promise<ResultadoCambioTN[]> {
   const session = await requireAdmin();
   if (!Array.isArray(cambios) || cambios.length === 0) throw new Error("No hay productos para impactar.");
+  if (cambios.some((c) => c.aplicarExclusion)) validarHastaExclusion(hastaExclusion);
   if (cambios.length > 200) throw new Error("Demasiados productos de una vez (máximo 200).");
   const repetidas = new Set<number>();
   for (const c of cambios) {
@@ -143,7 +149,9 @@ export async function impactarPreciosTiendanube(cambios: CambioPrecioTN[]): Prom
         entidadId: productoLocal?.id ?? null,
         detalle: `${PREFIJO_PRECIO_TN} ${c.nombre}${actual.sku ? ` [${actual.sku}]` : ""} ${texto}`,
       });
-      const exclusion = c.aplicarExclusion ? await aplicarAExclusiones(actual.sku, Number(session.user.id), c.nombre) : "";
+      const exclusion = c.aplicarExclusion
+        ? await aplicarAExclusiones(actual.sku, hastaExclusion!, Number(session.user.id), c.nombre)
+        : "";
       resultados.push({ variantId: c.variantId, nombre: c.nombre, ok: true, detalle: texto + exclusion });
     } catch (e) {
       resultados.push({
@@ -175,9 +183,9 @@ const PROVEEDOR_HYM = 5;
 
 // "Aplicar a Exclusiones": tilda en Scrapper › Exclusiones los productos del catálogo HYM
 // vinculados a ese SKU interno (el de la variante publicada). Los que ya estaban tildados
-// conservan su fecha. Los nuevos quedan como "Eterno" (sin fecha de fin).
+// conservan su fecha. Los nuevos quedan excluidos hasta el día "hasta" ("aaaa-mm-dd", inclusive).
 // Devuelve el texto que se agrega al resultado de la fila.
-async function aplicarAExclusiones(sku: string | null, usuarioId: number, nombre: string): Promise<string> {
+async function aplicarAExclusiones(sku: string | null, hasta: string, usuarioId: number, nombre: string): Promise<string> {
   if (!sku) return " · ⚠ sin SKU en Tiendanube: no se pudo aplicar a Exclusiones";
   try {
     // Una exclusión ya vencida no cuenta como "ya estaba": se destilda y se vuelve a tildar.
@@ -198,16 +206,16 @@ async function aplicarAExclusiones(sku: string | null, usuarioId: number, nombre
     if (!nuevas.length) return " · ya estaba en Exclusiones";
     await prisma.historialStockMayorista.updateMany({
       where: { id: { in: nuevas.map((f) => f.id) } },
-      data: { excluidoScrapper: true, excluidoScrapperDesde: new Date(), excluidoScrapperHasta: null },
+      data: { excluidoScrapper: true, excluidoScrapperDesde: new Date(), excluidoScrapperHasta: fechaIsoADate(hasta) },
     });
     await registrarLog(prisma, {
       usuarioId,
       accion: "ACTUALIZAR",
       entidad: "PRODUCTO",
       entidadId: nuevas[0].productoId,
-      detalle: `Scrapper › Exclusiones: ${nombre} [${sku}] [HYM ${nuevas.map((f) => f.codigoHym ?? f.sku).join(", ")}] ${SUFIJO_EXCLUSION}`,
+      detalle: `Scrapper › Exclusiones: ${nombre} [${sku}] [HYM ${nuevas.map((f) => f.codigoHym ?? f.sku).join(", ")}] (hasta el ${hasta.split("-").reverse().join("/")}) ${SUFIJO_EXCLUSION}`,
     });
-    return " · aplicado a Exclusiones";
+    return ` · aplicado a Exclusiones hasta el ${hasta.split("-").reverse().join("/")}`;
   } catch (e) {
     return ` · ⚠ no se pudo aplicar a Exclusiones (${e instanceof Error ? e.message : "error"})`;
   }

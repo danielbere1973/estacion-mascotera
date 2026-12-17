@@ -6,6 +6,7 @@ import { ConfirmSubmitButton } from "@/components/confirm-button";
 import { crearGasto, eliminarGasto } from "./actions";
 import { perfilAcceso } from "@/lib/permissions";
 import { BotonExportar } from "@/components/boton-exportar";
+import { sincronizarGastosViajes } from "@/lib/gastos-viajes";
 
 const TIPOS_GASTO: Record<string, { label: string; cls: string }> = {
   FIJO:        { label: "Fijo",        cls: "bg-gray-100 text-gray-600" },
@@ -43,6 +44,8 @@ function AccionesGasto({ id }: { id: number }) {
 
 export default async function GastosPage() {
   const { soloLectura } = await perfilAcceso(); // Solo lectura: sin alta, Editar ni Eliminar.
+  // Carga como Combustible los viajes de Costos/KM que terminaron (los vencidos no avisan cuando terminan).
+  await sincronizarGastosViajes();
   const [gastos, usuariosActivos] = await Promise.all([
     prisma.gasto.findMany({
       orderBy: { fechaGasto: "desc" },

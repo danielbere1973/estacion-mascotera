@@ -365,8 +365,12 @@ model Gasto {
   esFijo         Boolean   @default(false)
   tipoGasto      TipoGasto @default(VARIABLE)
   categoriaGasto String
+  // Viaje de Logística > Costos/KM que generó este gasto de Combustible (lib/gastos-viajes.ts).
+  // Si se elimina el viaje, se elimina su gasto.
+  seguimientoId  Int?      @unique
   pagadoPor      Usuario?  @relation("GastoPagadoPor", fields: [pagadoPorId], references: [id])
   usuario        Usuario?  @relation(fields: [usuarioId], references: [id])
+  seguimiento    SeguimientoUbicacion? @relation(fields: [seguimientoId], references: [id], onDelete: Cascade)
 
   @@index([fechaGasto])
 }
@@ -405,7 +409,7 @@ model HistorialStockMayorista {
   excluidoScrapper     Boolean    @default(false)
   excluidoScrapperDesde DateTime? // cuándo se tildó (para el cartel "Hay exclusiones +1 semana")
   // Último día (inclusive) en que vale la exclusión; desde el día siguiente se destilda sola.
-  // null = "Eterno" (sin fecha de fin).
+  // Es obligatorio al excluir (null solo en los no excluidos).
   excluidoScrapperHasta DateTime? @db.Date
   // Columna "Comprar en": dónde conviene comprar el producto excluido (null = sin elegir).
   excluidoScrapperComprarEn ComprarEn?
@@ -856,6 +860,10 @@ model SeguimientoUbicacion {
   costoPorKm   Decimal?
   // Venta que se está entregando (se elige al compartir la ubicación).
   ventaId      Int?
+  // Cuándo se cargó el gasto de Combustible de este viaje en Gastos. Queda marcado aunque después borren el
+  // gasto a mano, para no volver a crearlo.
+  gastoCargadoAt DateTime?
+  gasto        Gasto?
   cliente      Cliente   @relation(fields: [clienteId], references: [id], onDelete: Cascade)
   usuario      Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   venta        Venta?    @relation(fields: [ventaId], references: [id], onDelete: SetNull)
