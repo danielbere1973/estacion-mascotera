@@ -9,7 +9,12 @@ import {
 } from "@/lib/telegram";
 import { moverTarjetasComprMayoristaADespacho } from "@/lib/tablero";
 import { armarPreviewCorteHym, ejecutarCorteCompraHym, type ItemPreviewCorteHym } from "@/lib/corte-compras-hym";
-import { resolverPendienteSinStock, resolverPendienteManual } from "@/lib/compras-mayoristas";
+import {
+  resolverPendienteSinStock,
+  resolverPendienteManual,
+  confirmarCompraHym,
+  confirmarComprasHymPorJob,
+} from "@/lib/compras-mayoristas";
 import { armarNivelRaiz, armarNivelCategoria, armarListaClientes, armarInfoProveedores } from "@/lib/categorias-telegram";
 import { transcribirVozTelegram } from "@/lib/transcripcion";
 import { ejecutarComandoVoz } from "@/lib/comandos-voz";
@@ -174,10 +179,35 @@ async function manejarCallback(
   if (accion === "mover_tarjetas_hym") {
     const jobId = params.join(":");
     if (!jobId) return "Callback inválido.";
+    const confirmadas = await confirmarComprasHymPorJob(jobId);
     const cantidad = await moverTarjetasComprMayoristaADespacho(jobId);
-    return cantidad > 0
-      ? `✅ Se movieron ${cantidad} tarjeta(s) a "Lista para despacho".`
-      : "No encontré tarjetas de esta compra en \"Comprar en Mayorista\".";
+    const avisoTarjetas =
+      cantidad > 0
+        ? `Se movieron ${cantidad} tarjeta(s) a "Lista para despacho".`
+        : "No encontré tarjetas de esta compra en \"Comprar en Mayorista\".";
+    return `✅ ${confirmadas} compra(s) confirmada(s). ${avisoTarjetas}`;
+  }
+
+  if (accion === "corte_hym_enviar") {
+    const lineaId = Number(params[0]);
+    if (!lineaId) return "Callback inválido.";
+    const resultado = await ejecutarCorteCompraHym([], [lineaId]);
+    if (!resultado.ok) return `🚨 Error enviando a HYM: ${resultado.error}`;
+    return resultado.items === 0 ? "No se pudo enviar (sin mapeo HYM o ya procesado)." : "📦 Enviado a HYM.";
+  }
+
+  if (accion === "corte_hym_comprado") {
+    const lineaId = Number(params[0]);
+    if (!lineaId) return "Callback inválido.";
+    const resultado = await confirmarCompraHym(lineaId);
+    return resultado.ok ? "✅ Compra registrada." : `🚨 ${resultado.error}`;
+  }
+
+  if (accion === "corte_hym_otro_proveedor") {
+    const lineaId = Number(params[0]);
+    if (!lineaId) return "Callback inválido.";
+    await resolverPendienteManual(lineaId);
+    return "🔁 Marcado como comprado en otro proveedor.";
   }
 
   if (accion === "corte_hym" && params[0] === "forzar") {

@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verificarTokenCallbackHym } from "@/lib/hym-callback";
-import { crearCompraCore } from "@/lib/compras";
 import { sendTelegramMessage, type BotonInline } from "@/lib/telegram";
 import { HYM_PROVEEDOR_ID } from "@/lib/compras-mayoristas";
 
-const USUARIO_SISTEMA_EMAIL = "sistema-hym@estacionmascotera.com.ar";
 const UMBRAL_FALLOS_ALERTA = 3;
 
 type ResultadoLinea = {
@@ -27,7 +25,6 @@ export async function POST(req: NextRequest) {
   }
 
   const body = (await req.json()) as BodyCallback;
-  const usuarioSistema = await prisma.usuario.findFirstOrThrow({ where: { email: USUARIO_SISTEMA_EMAIL } });
 
   let ok = 0;
   const sinStock: { pendienteId: number; nombre: string }[] = [];
@@ -45,6 +42,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (resultado.ok) {
+      // El scraper solo arma el carrito en el sitio de HYM, no confirma la
+      // compra. La línea queda EN_PROCESO (carrito listo) con el precio
+      // scrapeado guardado; la Compra recién se crea cuando alguien confirma
+      // por Telegram ("Ya confirmé la compra en HYM") que de verdad se compró.
       let precioCostoUnitario = resultado.precioUnitarioScrapeado;
       if (precioCostoUnitario === undefined) {
         const mapeo = await prisma.historialStockMayorista.findFirst({
@@ -54,36 +55,11 @@ export async function POST(req: NextRequest) {
         precioCostoUnitario = mapeo ? Number(mapeo.precioCostoScraped) : 0;
       }
 
-      try {
-        await prisma.$transaction(async (tx) => {
-          const compra = await crearCompraCore(
-            {
-              proveedorId: HYM_PROVEEDOR_ID,
-              productoId: pendiente.productoId,
-              cantidad: pendiente.cantidad,
-              precioCostoUnitario: precioCostoUnitario!,
-              usuarioId: usuarioSistema.id,
-              numeroPedido: body.jobId,
-            },
-            tx
-          );
-          await tx.pendienteCompraMayorista.update({
-            where: { id: pendiente.id },
-            data: { estado: "RESUELTO", compraId: compra.compraId, errorMotivo: null },
-          });
-        });
-        ok++;
-      } catch (error) {
-        console.error(`resultado-job: error creando compra para línea ${pendiente.id}`, error);
-        otrosFallos.push({
-          nombre: pendiente.producto.nombre,
-          motivo: error instanceof Error ? error.message : String(error),
-        });
-        await prisma.pendienteCompraMayorista.update({
-          where: { id: pendiente.id },
-          data: { estado: "PENDIENTE", jobId: null, errorMotivo: "Error creando Compra, ver logs" },
-        });
-      }
+      await prisma.pendienteCompraMayorista.update({
+        where: { id: pendiente.id },
+        data: { precioScrapeado: precioCostoUnitario, errorMotivo: null },
+      });
+      ok++;
       continue;
     }
 
@@ -107,7 +83,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const partes = [`🧾 Compra HYM (job ${body.jobId}): ${ok} OK`];
+  const partes = [`🧾 Carrito HYM (job ${body.jobId}): ${ok} línea(s) lista(s) en el carrito`];
   if (sinStock.length > 0) {
     partes.push(
       `\n⚠️ HYM marca sin stock (confirmar por WhatsApp, no asumir stock 0): ${sinStock.map((s) => s.nombre).join(", ")}`
@@ -124,8 +100,11 @@ export async function POST(req: NextRequest) {
     { text: `✅ Hay stock: ${s.nombre}`, callback_data: `sin_stock:${s.pendienteId}:si` },
     { text: `❌ No hay: ${s.nombre}`, callback_data: `sin_stock:${s.pendienteId}:no` },
   ]);
+  const botonConfirmar: BotonInline[][] =
+    ok > 0 ? [[{ text: "📦 Ya confirmé la compra en HYM", callback_data: `mover_tarjetas_hym:${body.jobId}` }]] : [];
+  const botones = [...botonConfirmar, ...botonesSinStock];
 
-  await sendTelegramMessage(partes.join(""), botonesSinStock.length > 0 ? { botones: botonesSinStock } : undefined);
+  await sendTelegramMessage(partes.join(""), botones.length > 0 ? { botones } : undefined);
 
   return NextResponse.json({ ok: true, procesadas: body.resultados.length, exitosas: ok });
 }

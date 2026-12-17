@@ -4,8 +4,8 @@ import {
   registrarPendientesCompra,
   moverOCrearTarjetaCompraMayorista,
   crearTarjetaIngresoOrden,
+  avisarPendientesHymPorTelegram,
 } from "@/lib/compras-mayoristas";
-import { ejecutarCorteCompraHym } from "@/lib/corte-compras-hym";
 import { sendTelegramMessage } from "@/lib/telegram";
 
 // Circuito completo de una venta cargada en la app (Nueva venta y carrito del Catálogo mayorista):
@@ -35,7 +35,10 @@ export async function registrarVenta(input: CrearVentaInput & { tituloTarjeta?: 
       );
     }
 
-    const { huboPendienteHym, sinMapeoHym, conMapeoHym } = await registrarPendientesCompra(tx, venta.productosStockNegativo);
+    const { huboPendienteHym, sinMapeoHym, conMapeoHym, productoIdsConMapeoHym } = await registrarPendientesCompra(
+      tx,
+      venta.productosStockNegativo
+    );
 
     const cliente = await tx.cliente.findUniqueOrThrow({ where: { id: datosVenta.clienteId } });
     const titulo = `${prefijoTitulo} ${cliente.nombre} ${cliente.apellido}`;
@@ -45,7 +48,7 @@ export async function registrarVenta(input: CrearVentaInput & { tituloTarjeta?: 
       await crearTarjetaIngresoOrden(tx, { ventaId: venta.ventaId, clienteId: datosVenta.clienteId, titulo });
     }
 
-    return { sinMapeoHym, conMapeoHym, huboPendienteHym, ventaId: venta.ventaId };
+    return { sinMapeoHym, conMapeoHym, productoIdsConMapeoHym, huboPendienteHym, ventaId: venta.ventaId };
   });
 
   const cliente = await prisma.cliente.findUniqueOrThrow({ where: { id: datosVenta.clienteId } });
@@ -60,7 +63,7 @@ export async function registrarVenta(input: CrearVentaInput & { tituloTarjeta?: 
     .join(", ");
 
   const avisoStockManual = resultado.huboPendienteHym
-    ? `\n\n⚠️ ${resultado.conMapeoHym.join(", ")} se quedó sin stock — ya arrancó la compra automática a HYM, te aviso cuando esté confirmada.`
+    ? `\n\n⚠️ ${resultado.conMapeoHym.join(", ")} se quedó sin stock — te aviso aparte qué hacer con HYM.`
     : "";
   const tipo = datosVenta.esMayorista ? "Venta mayorista cargada" : "Venta cargada";
   await sendTelegramMessage(
@@ -68,9 +71,7 @@ export async function registrarVenta(input: CrearVentaInput & { tituloTarjeta?: 
   );
 
   if (resultado.huboPendienteHym) {
-    ejecutarCorteCompraHym().catch((error) =>
-      console.error("registrarVenta: error disparando corte de compras HYM inmediato", error)
-    );
+    await avisarPendientesHymPorTelegram(resultado.productoIdsConMapeoHym);
   }
 
   if (resultado.sinMapeoHym.length > 0) {

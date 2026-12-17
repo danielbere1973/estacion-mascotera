@@ -1,10 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { sendTelegramMessage } from "@/lib/telegram";
+import { crearCompraCore } from "@/lib/compras";
 
 export const HYM_PROVEEDOR_ID = 5;
 export const COLUMNA_INGRESO_ORDEN = "Ingreso de Orden - Pendiente";
 export const COLUMNA_COMPRAR_MAYORISTA = "Comprar en Mayorista";
 export const COLUMNA_LISTA_PARA_DESPACHO = "Lista para despacho";
+const USUARIO_SISTEMA_EMAIL = "sistema-hym@estacionmascotera.com.ar";
 
 // Resuelve una línea PendienteCompraMayorista que HYM marcó "sin stock":
 // si Daniel/Pablo confirman por WhatsApp que sí hay stock real, vuelve a
@@ -32,6 +35,69 @@ export async function resolverPendienteManual(pendienteId: number) {
     where: { id: pendienteId },
     data: { estado: "RESUELTO", jobId: null },
   });
+}
+
+// Crea la Compra real contra HYM para un pendiente, usando el costo ya
+// guardado (el scraper de precios corre 2 veces al día, así que el costo
+// vigente ya está actualizado; no hace falta pedirlo de nuevo). Se usa tanto
+// desde "✅ Ya comprado en HYM" (sin pasar por el scraper de compras) como al
+// confirmar un job cuyo carrito ya quedó armado (con precioScrapeado cargado).
+export async function confirmarCompraHym(pendienteId: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const pendiente = await prisma.pendienteCompraMayorista.findUnique({
+    where: { id: pendienteId },
+    include: { producto: true },
+  });
+  if (!pendiente || pendiente.estado === "RESUELTO") {
+    return { ok: false, error: "Pendiente no encontrado o ya resuelto" };
+  }
+
+  let precioCostoUnitario = pendiente.precioScrapeado ? Number(pendiente.precioScrapeado) : null;
+  if (precioCostoUnitario === null) {
+    const mapeo = await prisma.historialStockMayorista.findFirst({
+      where: { productoId: pendiente.productoId, proveedorId: HYM_PROVEEDOR_ID, activo: true },
+      select: { precioCostoScraped: true },
+    });
+    precioCostoUnitario = mapeo ? Number(mapeo.precioCostoScraped) : 0;
+  }
+
+  const usuarioSistema = await prisma.usuario.findFirstOrThrow({ where: { email: USUARIO_SISTEMA_EMAIL } });
+
+  await prisma.$transaction(async (tx) => {
+    const compra = await crearCompraCore(
+      {
+        proveedorId: HYM_PROVEEDOR_ID,
+        productoId: pendiente.productoId,
+        cantidad: pendiente.cantidad,
+        precioCostoUnitario: precioCostoUnitario!,
+        usuarioId: usuarioSistema.id,
+        numeroPedido: pendiente.jobId,
+      },
+      tx
+    );
+    await tx.pendienteCompraMayorista.update({
+      where: { id: pendiente.id },
+      data: { estado: "RESUELTO", compraId: compra.compraId, jobId: null, errorMotivo: null },
+    });
+  });
+
+  return { ok: true };
+}
+
+// Confirma (crea la Compra de) todas las líneas EN_PROCESO de un job: se usa
+// cuando Daniel/Pablo confirman por Telegram que ya compraron en HYM el
+// carrito que el scraper armó. Devuelve cuántas líneas se confirmaron.
+export async function confirmarComprasHymPorJob(jobId: string): Promise<number> {
+  const lineas = await prisma.pendienteCompraMayorista.findMany({
+    where: { jobId, estado: "EN_PROCESO" },
+    select: { id: true },
+  });
+
+  let confirmadas = 0;
+  for (const linea of lineas) {
+    const resultado = await confirmarCompraHym(linea.id);
+    if (resultado.ok) confirmadas++;
+  }
+  return confirmadas;
 }
 
 // Mueve la tarjeta de una venta a "Comprar en Mayorista", o si la venta
@@ -115,10 +181,11 @@ export async function crearTarjetaIngresoOrden(
 export async function registrarPendientesCompra(
   tx: Prisma.TransactionClient,
   productosStockNegativo: { productoId: number; nombre: string; faltante: number }[]
-): Promise<{ huboPendienteHym: boolean; sinMapeoHym: string[]; conMapeoHym: string[] }> {
+): Promise<{ huboPendienteHym: boolean; sinMapeoHym: string[]; conMapeoHym: string[]; productoIdsConMapeoHym: number[] }> {
   let huboPendienteHym = false;
   const sinMapeoHym: string[] = [];
   const conMapeoHym: string[] = [];
+  const productoIdsConMapeoHym: number[] = [];
 
   for (const producto of productosStockNegativo) {
     const mapeoHym = await tx.historialStockMayorista.findFirst({
@@ -136,6 +203,7 @@ export async function registrarPendientesCompra(
 
     huboPendienteHym = true;
     conMapeoHym.push(producto.nombre);
+    productoIdsConMapeoHym.push(producto.productoId);
 
     const pendienteExistente = await tx.pendienteCompraMayorista.findFirst({
       where: { productoId: producto.productoId, proveedorId: HYM_PROVEEDOR_ID, estado: "PENDIENTE" },
@@ -157,5 +225,32 @@ export async function registrarPendientesCompra(
     }
   }
 
-  return { huboPendienteHym, sinMapeoHym, conMapeoHym };
+  return { huboPendienteHym, sinMapeoHym, conMapeoHym, productoIdsConMapeoHym };
+}
+
+// Avisa por Telegram, una línea por mensaje con 3 botones, de cada pendiente
+// PENDIENTE de HYM recién generado para los productos dados. Reemplaza el
+// disparo automático que había antes (armaba el carrito en HYM solo, sin que
+// nadie confirme): ahora alguien decide por línea si mandarla a HYM, si ya la
+// compró en HYM por fuera del sistema, o si la compró en otro proveedor.
+export async function avisarPendientesHymPorTelegram(productoIds: number[]) {
+  if (productoIds.length === 0) return;
+
+  const pendientes = await prisma.pendienteCompraMayorista.findMany({
+    where: { estado: "PENDIENTE", proveedorId: HYM_PROVEEDOR_ID, productoId: { in: productoIds } },
+    include: { producto: { select: { nombre: true, skuInterno: true } } },
+  });
+
+  for (const p of pendientes) {
+    await sendTelegramMessage(
+      `📦 Falta reponer: ${p.producto.nombre} (SKU ${p.producto.skuInterno}) x${p.cantidad}`,
+      {
+        botones: [
+          [{ text: "📦 Enviar a HYM", callback_data: `corte_hym_enviar:${p.id}` }],
+          [{ text: "✅ Ya comprado en HYM", callback_data: `corte_hym_comprado:${p.id}` }],
+          [{ text: "🔁 Comprado en otro proveedor", callback_data: `corte_hym_otro_proveedor:${p.id}` }],
+        ],
+      }
+    );
+  }
 }
