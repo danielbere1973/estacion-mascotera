@@ -20,6 +20,8 @@ type EstadoAplicacion = {
   terminado: boolean;
 };
 
+type EstadoAplicacionFila = { enCurso: boolean; ok?: boolean; detalle?: string };
+
 type FiltroStat =
   | "soloPrecios"
   | "precioYPromo"
@@ -54,6 +56,24 @@ export function TablaCambiosHym({
   const [soloConCambioStock, setSoloConCambioStock] = useState(false);
   const [generandoExcel, setGenerandoExcel] = useState(false);
   const [errorExcel, setErrorExcel] = useState<string | null>(null);
+  const [aplicacionFila, setAplicacionFila] = useState<Record<string, EstadoAplicacionFila>>({});
+
+  async function aplicarSoloEsta(fila: FilaCambioHym) {
+    setAplicacionFila((prev) => ({ ...prev, [fila.skuHym]: { enCurso: true } }));
+    try {
+      const res = await aplicarLoteHym([fila]);
+      const error = res.errores[0];
+      setAplicacionFila((prev) => ({
+        ...prev,
+        [fila.skuHym]: { enCurso: false, ok: !error, detalle: error ? `${error.status} ${error.detalle}` : undefined },
+      }));
+    } catch (e) {
+      setAplicacionFila((prev) => ({
+        ...prev,
+        [fila.skuHym]: { enCurso: false, ok: false, detalle: e instanceof Error ? e.message : "Error desconocido" },
+      }));
+    }
+  }
 
   const filasAAplicar = useMemo(
     () => resultado.cambios.filter((f) => !f.sinCambioReal && !excluidas.has(f.skuHym)),
@@ -84,6 +104,22 @@ export function TablaCambiosHym({
       const next = new Set(prev);
       if (next.has(sku)) next.delete(sku);
       else next.add(sku);
+      return next;
+    });
+  }
+
+  function seleccionarTodas() {
+    setExcluidas(new Set());
+  }
+
+  // Excluye todas las filas actualmente mostradas (respeta el filtro activo),
+  // dejando sin tocar las que no están en pantalla.
+  function deseleccionarMostradas() {
+    setExcluidas((prev) => {
+      const next = new Set(prev);
+      for (const f of filasMostradas) {
+        if (!f.sinCambioReal) next.add(f.skuHym);
+      }
       return next;
     });
   }
@@ -185,6 +221,19 @@ export function TablaCambiosHym({
         >
           Solo con cambio de stock
         </button>
+        <span className="mx-1 w-px self-stretch bg-gray-200" />
+        <button
+          onClick={seleccionarTodas}
+          className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50"
+        >
+          Seleccionar todos
+        </button>
+        <button
+          onClick={deseleccionarMostradas}
+          className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50"
+        >
+          {filtro || soloConCambioPrecio || soloConCambioStock ? "Deseleccionar mostrados" : "Deseleccionar todos"}
+        </button>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -268,6 +317,8 @@ export function TablaCambiosHym({
             fila={f}
             excluida={excluidas.has(f.skuHym)}
             onToggle={() => toggleExcluida(f.skuHym)}
+            estadoAplicacion={aplicacionFila[f.skuHym]}
+            onAplicarSolaEsta={() => aplicarSoloEsta(f)}
           />
         ))}
       </ul>
@@ -286,6 +337,7 @@ export function TablaCambiosHym({
               <th className="px-2 py-2 text-right">Stock actual</th>
               <th className="px-2 py-2 text-right">Stock nuevo</th>
               <th className="px-2 py-2">Acción</th>
+              <th className="px-2 py-2"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -295,6 +347,8 @@ export function TablaCambiosHym({
                 fila={f}
                 excluida={excluidas.has(f.skuHym)}
                 onToggle={() => toggleExcluida(f.skuHym)}
+                estadoAplicacion={aplicacionFila[f.skuHym]}
+                onAplicarSolaEsta={() => aplicarSoloEsta(f)}
               />
             ))}
           </tbody>
@@ -360,10 +414,14 @@ function FilaTarjeta({
   fila,
   excluida,
   onToggle,
+  estadoAplicacion,
+  onAplicarSolaEsta,
 }: {
   fila: FilaCambioHym;
   excluida: boolean;
   onToggle: () => void;
+  estadoAplicacion?: EstadoAplicacionFila;
+  onAplicarSolaEsta: () => void;
 }) {
   return (
     <li className={`rounded-xl border border-gray-200 p-3 text-xs ${claseDeFila(fila, excluida) || "bg-white"}`}>
@@ -385,7 +443,35 @@ function FilaTarjeta({
         <p>Estado HYM: {fila.estadoStockHym}</p>
       </div>
       <p className="mt-1 text-gray-500">{fila.accion}</p>
+      <div className="mt-2">
+        <BotonAplicarSolaEsta estadoAplicacion={estadoAplicacion} onClick={onAplicarSolaEsta} />
+      </div>
     </li>
+  );
+}
+
+function BotonAplicarSolaEsta({
+  estadoAplicacion,
+  onClick,
+}: {
+  estadoAplicacion?: EstadoAplicacionFila;
+  onClick: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        onClick={onClick}
+        disabled={estadoAplicacion?.enCurso}
+        className="rounded-md bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+      >
+        {estadoAplicacion?.enCurso ? "Aplicando..." : "Aplicar solo esta fila"}
+      </button>
+      {estadoAplicacion && !estadoAplicacion.enCurso && (
+        <span className={estadoAplicacion.ok ? "text-green-700" : "text-red-600"}>
+          {estadoAplicacion.ok ? "✓ aplicado" : `✗ ${estadoAplicacion.detalle}`}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -393,10 +479,14 @@ function FilaTabla({
   fila,
   excluida,
   onToggle,
+  estadoAplicacion,
+  onAplicarSolaEsta,
 }: {
   fila: FilaCambioHym;
   excluida: boolean;
   onToggle: () => void;
+  estadoAplicacion?: EstadoAplicacionFila;
+  onAplicarSolaEsta: () => void;
 }) {
   const resaltada = fila.esVaciarPorSinStock;
   const sinCambio = fila.sinCambioReal;
@@ -425,6 +515,9 @@ function FilaTabla({
       <td className="px-2 py-1.5 text-right">{fila.tnStockActual ?? "—"}</td>
       <td className="px-2 py-1.5 text-right">{fila.nuevoStock ?? "—"}</td>
       <td className="px-2 py-1.5">{fila.accion}</td>
+      <td className="px-2 py-1.5">
+        <BotonAplicarSolaEsta estadoAplicacion={estadoAplicacion} onClick={onAplicarSolaEsta} />
+      </td>
     </tr>
   );
 }

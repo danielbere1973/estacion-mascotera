@@ -282,7 +282,7 @@ export async function calcularCambiosHym(
 
     const { producto, variante } = match;
     const estadoStock = String(fila["Estado de stock"] ?? "").trim();
-    const precioHym = parsearPrecioArs(String(fila["Precio Lista"] ?? ""));
+    const precioHym = parsearPrecioArs(String(fila["Precio c/dto"] ?? fila["Precio Lista"] ?? ""));
 
     const precioActualTN = variante.price ? parseFloat(variante.price) : null;
     const promoActualTN = variante.promotional_price ? parseFloat(variante.promotional_price) : null;
@@ -540,7 +540,8 @@ export type MapeoCodigoHym = {
 };
 
 // Actualiza en el propio Excel de mapeo HYM (hoja "productos_con_variantes"):
-// - columna I: costo HYM tomado de productos.csv (Precio Lista)
+// - columna I: costo HYM tomado de productos.csv (Precio c/dto; antes era Precio Lista,
+//   pero desde el rediseño de HYM esa columna viene vacía)
 // - columna K: precio promocional vigente en Tiendanube (o el de lista si no hay promo)
 // - columna L: precio de lista vigente en Tiendanube
 // Solo toca filas cuyo Código matchea el CSV Y cuyo SKUInterno tiene variante real
@@ -575,7 +576,7 @@ export async function generarExcelActualizadoHym(
   for (const fila of filasCsv) {
     const skuCsv = String(fila.SKU ?? "").toLowerCase().trim();
     if (!skuCsv) continue;
-    const costo = parsearPrecioArs(String(fila["Precio Lista"] ?? ""));
+    const costo = parsearPrecioArs(String(fila["Precio c/dto"] ?? fila["Precio Lista"] ?? ""));
     if (costo !== null) costoPorSkuCsv.set(skuCsv, costo);
     const estadoStock = String(fila["Estado de stock"] ?? "").trim();
     if (estadoStock) estadoStockPorSkuCsv.set(skuCsv, estadoStock);
