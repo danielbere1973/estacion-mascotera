@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
     total: number;
     actualizados: number;
     nuevos: number;
+    sinPrecio: number;
     posiblesReasignaciones: PosibleCodigoReasignado[];
   } | null = null;
   try {
@@ -103,6 +104,9 @@ export async function POST(req: NextRequest) {
     importacionCostos
       ? `- Inventario: ${importacionCostos.actualizados} costos actualizados, ${importacionCostos.nuevos} productos nuevos (de ${importacionCostos.total} filas del CSV)`
       : `- ⚠️ No se pudo importar el CSV a Inventario, revisar manualmente.`,
+    ...(importacionCostos && importacionCostos.sinPrecio > 0
+      ? [`- ⚠️ ${importacionCostos.sinPrecio} producto(s) sin precio usable en el CSV (columna vacía): NO se tocó su costo/precio, revisar manualmente.`]
+      : []),
     `- ${exitosos.length} cambios aplicados en Tiendanube (actualizaciones que impactaron en la Tienda)`,
     `- ${resultado.resumen.sinSkuInterno} sin SKU interno (estan en CSV de HyM pero no en el Excel)`,
     `- ${resultado.resumen.sinVarianteTN} sin variantes en TiendaNube (estan en CSV y en Excel pero faltan en TiendaNube)`,
