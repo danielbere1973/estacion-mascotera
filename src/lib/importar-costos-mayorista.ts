@@ -115,7 +115,7 @@ export async function importarCostosMayoristaCore(
   buffer: Buffer,
   nombreArchivo: string,
   proveedorId: number
-): Promise<{ total: number; actualizados: number; nuevos: number; posiblesReasignaciones: PosibleCodigoReasignado[] }> {
+): Promise<{ total: number; actualizados: number; nuevos: number; sinPrecio: number; posiblesReasignaciones: PosibleCodigoReasignado[] }> {
   let filasRaw: Record<string, unknown>[];
   if (nombreArchivo.toLowerCase().endsWith(".csv")) {
     const texto = corregirEncoding(buffer.toString("utf8"));
@@ -190,6 +190,7 @@ export async function importarCostosMayoristaCore(
 
   let actualizados = 0;
   let nuevos = 0;
+  let sinPrecio = 0;
   const ahora = new Date();
 
   const skusImportados = new Set(filasPorSku.keys());
@@ -243,7 +244,10 @@ export async function importarCostosMayoristaCore(
 
   for (const [sku, fila] of filasPorSku) {
     const nombre = String(fila["Nombre"] ?? "").trim();
-    const precioCosto = parsearPrecio(fila["Precio Lista"]);
+    // "Precio Lista" quedó vacía tras el rediseño de HYM; el costo real viene en
+    // "Precio c/dto". Se deja el fallback por si HYM vuelve a cambiar el esquema.
+    const precioListaTexto = String(fila["Precio Lista"] ?? "").trim();
+    const precioCosto = parsearPrecio(precioListaTexto ? fila["Precio Lista"] : fila["Precio c/dto"]);
     // Cuando HYM no informa descuento para un producto, la columna viene vacía.
     // Guardamos null (no 0) para que la UI pueda hacer `precioConDescuento ?? precioCostoScraped`
     // y caer al precio de lista — si guardáramos 0 el "??" no lo detecta como ausente.
@@ -277,19 +281,26 @@ export async function importarCostosMayoristaCore(
 
     if (producto) {
       if (importandoHym) {
-        const califica = calificaParaMargenPorPeso({
-          nombre: producto.nombre,
-          unidadMedida: producto.unidadMedida,
-          contenido: Number(producto.contenido),
-        });
-        const margenActualizado = califica
-          ? calcularMargenPorPeso({ nombre: producto.nombre, unidadMedida: producto.unidadMedida, contenido: Number(producto.contenido), costo: precioCosto })
-          : Number(producto.margenPorcentaje);
-        const precioVenta = precioCosto * (1 + margenActualizado / 100);
-        await prisma.producto.update({
-          where: { id: producto.id },
-          data: { precioCostoUnitario: precioCosto, margenPorcentaje: margenActualizado, precioVenta },
-        });
+        // Costo 0 = la lista no trajo un precio usable para esta fila (columna
+        // vacía o sin poder parsearla). No lo escribimos: pisaría el costo/precio
+        // de venta vigente con 0, que es peor que dejarlo desactualizado.
+        if (precioCosto === 0) {
+          sinPrecio++;
+        } else {
+          const califica = calificaParaMargenPorPeso({
+            nombre: producto.nombre,
+            unidadMedida: producto.unidadMedida,
+            contenido: Number(producto.contenido),
+          });
+          const margenActualizado = califica
+            ? calcularMargenPorPeso({ nombre: producto.nombre, unidadMedida: producto.unidadMedida, contenido: Number(producto.contenido), costo: precioCosto })
+            : Number(producto.margenPorcentaje);
+          const precioVenta = precioCosto * (1 + margenActualizado / 100);
+          await prisma.producto.update({
+            where: { id: producto.id },
+            data: { precioCostoUnitario: precioCosto, margenPorcentaje: margenActualizado, precioVenta },
+          });
+        }
       }
       actualizados++;
     } else if (importandoHym && posibleReasignacion) {
@@ -363,5 +374,5 @@ export async function importarCostosMayoristaCore(
     });
   }
 
-  return { total: filasPorSku.size, actualizados, nuevos, posiblesReasignaciones };
+  return { total: filasPorSku.size, actualizados, nuevos, sinPrecio, posiblesReasignaciones };
 }

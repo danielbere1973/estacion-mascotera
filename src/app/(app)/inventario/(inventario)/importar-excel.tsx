@@ -48,7 +48,7 @@ export function ImportarExcel({ proveedores }: { proveedores: Proveedor[] }) {
     startTransition(async () => {
       try {
         const res = await importarExcel(formData);
-        const esKf = "sinPrecio" in res;
+        const esKf = !("posiblesReasignaciones" in res);
         const partes = [
           `Procesados ${res.total} productos`,
           `${res.actualizados} actualizados`,
@@ -60,9 +60,15 @@ export function ImportarExcel({ proveedores }: { proveedores: Proveedor[] }) {
               : `${res.nuevos} nuevos creados en el catálogo`
           );
         }
-        if (esKf && res.sinPrecio > 0) partes.push(`${res.sinPrecio} sin precio en la lista`);
+        if (res.sinPrecio > 0) {
+          partes.push(
+            esKf
+              ? `${res.sinPrecio} sin precio en la lista`
+              : `${res.sinPrecio} sin precio válido en el CSV (no se tocó su costo/precio)`
+          );
+        }
         setResultado(partes.join(" · "));
-        setReasignaciones("posiblesReasignaciones" in res ? res.posiblesReasignaciones : []);
+        setReasignaciones(esKf ? [] : res.posiblesReasignaciones);
         setMostrarLinkVinculaciones(esKf && res.nuevos > 0);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Error al procesar el archivo.");

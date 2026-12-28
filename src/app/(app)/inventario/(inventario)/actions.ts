@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/permissions";
 import { registrarLog } from "@/lib/log";
 import { crearCompraCore } from "@/lib/compras";
-import { importarCostosMayoristaCore } from "@/lib/importar-costos-mayorista";
+import { importarCostosMayoristaCore, type PosibleCodigoReasignado } from "@/lib/importar-costos-mayorista";
 import { importarCostosKfCore } from "@/lib/importar-costos-kf";
 import { Presentacion, UnidadMedida, TipoProductoMayorista } from "@prisma/client";
 
@@ -632,7 +632,10 @@ function normalizarNombre(s: string): string {
     .replace(/\s+/g, " ");
 }
 
-export async function importarExcel(formData: FormData) {
+export async function importarExcel(formData: FormData): Promise<
+  | { total: number; actualizados: number; nuevos: number; sinPrecio: number }
+  | { total: number; actualizados: number; nuevos: number; sinPrecio: number; posiblesReasignaciones: PosibleCodigoReasignado[] }
+> {
   await requireAdmin("INVENTARIO");
 
   const file = formData.get("file") as File | null;
