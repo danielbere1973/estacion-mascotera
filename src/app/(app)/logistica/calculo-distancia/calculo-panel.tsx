@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Combobox } from "@/components/combobox";
 import { formatCurrency } from "@/lib/format";
 import { mensajeErrorGeo, obtenerPosicion } from "@/lib/geolocalizacion";
@@ -14,6 +13,8 @@ type Cliente = { id: number; nombre: string; telefono: string; direccion: string
 type Direccion = { calle: string; localidad: string };
 type Resultado = Ruta & { origenes: Lugar[]; destinos: Lugar[]; iOrigen: number; iDestino: number };
 
+// Valor del selector para un vehículo que no está en Costos/KM (los ids arrancan en 1).
+const A_MANO = 0;
 const LOCALIDAD_INICIAL = "Ciudad de Buenos Aires, CABA";
 const CAMPO = "w-full rounded-md border border-gray-300 px-3 py-2 text-sm";
 
@@ -145,10 +146,13 @@ export function CalculoPanel({
   clientes: Cliente[];
   usuarioId: number;
 }) {
-  // Arranca con el auto propio, si está cargado.
+  // Arranca con el auto propio, si está cargado. Sin ninguno cargado queda la opción a mano.
   const [vehiculoId, setVehiculoId] = useState(
-    () => (vehiculos.find((v) => v.id === usuarioId) ?? vehiculos[0])?.id ?? 0
+    () => (vehiculos.find((v) => v.id === usuarioId) ?? vehiculos[0])?.id ?? A_MANO
   );
+  const [nombreAMano, setNombreAMano] = useState("");
+  const [costoAMano, setCostoAMano] = useState("");
+  const [idaYVuelta, setIdaYVuelta] = useState(false);
   const [tipoOrigen, setTipoOrigen] = useState<"actual" | "direccion">("actual");
   const [origen, setOrigen] = useState<Direccion>({ calle: "", localidad: LOCALIDAD_INICIAL });
   const [tipoDestino, setTipoDestino] = useState<"cliente" | "direccion">("cliente");
@@ -168,6 +172,7 @@ export function CalculoPanel({
   }, []);
 
   const vehiculo = vehiculos.find((v) => v.id === vehiculoId);
+  const costoPorKm = vehiculo ? vehiculo.costoPorKm : Number(costoAMano);
   const cliente = clientes.find((c) => String(c.id) === clienteId);
 
   // Al cambiar el origen o el destino el resultado anterior ya no corresponde.
@@ -234,17 +239,8 @@ export function CalculoPanel({
     }
   }
 
-  if (vehiculos.length === 0) {
-    return (
-      <p className="rounded-xl border border-gray-200 bg-white px-4 py-8 text-center text-sm text-gray-500">
-        Todavía no hay vehículos cargados. Cargalos en{" "}
-        <Link href="/logistica/costos-km" className="text-blue-600 hover:underline">
-          Costos/KM
-        </Link>
-        .
-      </p>
-    );
-  }
+  const km = resultado ? resultado.ida.km + (idaYVuelta ? resultado.vuelta.km : 0) : 0;
+  const minutos = resultado ? resultado.ida.minutos + (idaYVuelta ? resultado.vuelta.minutos : 0) : 0;
 
   return (
     <>
@@ -263,8 +259,40 @@ export function CalculoPanel({
                   {v.auto ?? "Auto sin nombre"} · {v.nombre} · {formatCurrency(v.costoPorKm)}/km
                 </option>
               ))}
+              <option value={A_MANO}>➕ Otro vehículo (valor a mano)</option>
             </select>
           </label>
+
+          {vehiculoId === A_MANO && (
+            <div className="space-y-1">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-sm font-medium text-gray-700">
+                  Valor por km ($)
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0.01"
+                    step="0.01"
+                    value={costoAMano}
+                    onChange={(e) => setCostoAMano(e.target.value)}
+                    placeholder="Ej: 350"
+                    required
+                    className={`${CAMPO} font-normal`}
+                  />
+                </label>
+                <label className="space-y-1 text-sm font-medium text-gray-700">
+                  Vehículo (opcional)
+                  <input
+                    value={nombreAMano}
+                    onChange={(e) => setNombreAMano(e.target.value)}
+                    placeholder="Ej: Renault Kangoo"
+                    className={`${CAMPO} font-normal`}
+                  />
+                </label>
+              </div>
+              <p className="text-xs text-gray-500">Se usa solo para este cálculo, no se agrega a Costos/KM.</p>
+            </div>
+          )}
 
           <div className="space-y-3">
             <p className="text-sm font-medium text-gray-700">Origen</p>
@@ -330,6 +358,19 @@ export function CalculoPanel({
             )}
           </div>
 
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-gray-700">Recorrido</p>
+            <Opciones
+              etiqueta="Recorrido"
+              opciones={[
+                { valor: "ida", texto: "Solo ida" },
+                { valor: "vuelta", texto: "Ida y vuelta" },
+              ]}
+              valor={idaYVuelta ? "vuelta" : "ida"}
+              onCambio={(v) => setIdaYVuelta(v === "vuelta")}
+            />
+          </div>
+
           <button
             type="submit"
             className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 sm:w-auto"
@@ -350,21 +391,33 @@ export function CalculoPanel({
         </p>
       )}
 
-      {resultado && vehiculo && (
+      {resultado && (
         <section aria-label="Resultado" className="space-y-4 rounded-xl border border-gray-200 bg-white p-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <p className="text-2xl font-bold text-gray-900">{formatoKm(resultado.km)}</p>
-              <p className="text-xs text-gray-500">solo ida · unos {resultado.minutos} min sin tránsito</p>
+              <p className="text-2xl font-bold text-gray-900">{formatoKm(km)}</p>
+              <p className="text-xs text-gray-500">
+                {idaYVuelta ? "ida y vuelta" : "solo ida"} · unos {minutos} min sin tránsito
+              </p>
+              {idaYVuelta && (
+                <p className="text-xs text-gray-500">
+                  ida {formatoKm(resultado.ida.km)} + vuelta {formatoKm(resultado.vuelta.km)}
+                </p>
+              )}
             </div>
             <div>
-              {vehiculo.costoPorKm > 0 ? (
+              {costoPorKm > 0 ? (
                 <>
-                  <p className="text-2xl font-bold text-gray-900">{formatCurrency(resultado.km * vehiculo.costoPorKm)}</p>
-                  <p className="text-xs text-gray-500">costo a {formatCurrency(vehiculo.costoPorKm)}/km</p>
+                  <p className="text-2xl font-bold text-gray-900">{formatCurrency(km * costoPorKm)}</p>
+                  <p className="break-words text-xs text-gray-500">
+                    costo a {formatCurrency(costoPorKm)}/km
+                    {!vehiculo && nombreAMano.trim() && ` · ${nombreAMano.trim()}`}
+                  </p>
                 </>
               ) : (
-                <p className="text-sm text-amber-700">Este vehículo no tiene costo por km cargado en Costos/KM.</p>
+                <p className="text-sm text-amber-700">
+                  {vehiculo ? "Este vehículo no tiene costo por km cargado en Costos/KM." : "Ingresá el valor por km para ver el costo."}
+                </p>
               )}
             </div>
           </div>

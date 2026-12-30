@@ -11,10 +11,12 @@ export type Ubicacion =
   | { tipo: "cliente"; clienteId: number; segunda: boolean };
 
 type ErrorCalculo = { error: string };
-export type Ruta = { km: number; minutos: number };
+export type Tramo = { km: number; minutos: number };
+export type Ruta = { ida: Tramo; vuelta: Tramo };
 export type Calculo = Ruta & { origenes: Lugar[]; destinos: Lugar[] };
 
 // Los errores se devuelven (no se lanzan) porque en producción Next.js oculta el mensaje de los que se lanzan.
+const SIN_CAMINO = "No hay un camino en auto entre esos dos puntos.";
 const SIN_SERVICIO = "El servicio de mapas no respondió. Probá de nuevo en un rato.";
 
 async function verificarAcceso() {
@@ -26,6 +28,13 @@ function puntoValido(p: Punto) {
   return (
     Number.isFinite(p.latitud) && Math.abs(p.latitud) <= 90 && Number.isFinite(p.longitud) && Math.abs(p.longitud) <= 180
   );
+}
+
+// La vuelta se calcula aparte: por las manos de las calles no siempre mide lo mismo que la ida.
+async function calcularTramos(origen: Punto, destino: Punto): Promise<Ruta | ErrorCalculo> {
+  const ida = await calcularRuta(origen, destino);
+  const vuelta = ida && (await calcularRuta(destino, origen));
+  return ida && vuelta ? { ida, vuelta } : { error: SIN_CAMINO };
 }
 
 async function resolver(u: Ubicacion, nombre: "origen" | "destino"): Promise<Lugar[] | ErrorCalculo> {
@@ -78,8 +87,8 @@ export async function calcularDistancia(origen: Ubicacion, destino: Ubicacion): 
     if ("error" in origenes) return origenes;
     const destinos = await resolver(destino, "destino");
     if ("error" in destinos) return destinos;
-    const ruta = await calcularRuta(origenes[0], destinos[0]);
-    if (!ruta) return { error: "No hay un camino en auto entre esos dos puntos." };
+    const ruta = await calcularTramos(origenes[0], destinos[0]);
+    if ("error" in ruta) return ruta;
     return { ...ruta, origenes, destinos };
   } catch (e) {
     console.error("Cálculo de distancia:", e instanceof Error ? e.message : e);
@@ -92,7 +101,7 @@ export async function recalcularRuta(origen: Punto, destino: Punto): Promise<Rut
   await verificarAcceso();
   if (!puntoValido(origen) || !puntoValido(destino)) return { error: "Ubicación inválida." };
   try {
-    return (await calcularRuta(origen, destino)) ?? { error: "No hay un camino en auto entre esos dos puntos." };
+    return await calcularTramos(origen, destino);
   } catch (e) {
     console.error("Cálculo de distancia:", e instanceof Error ? e.message : e);
     return { error: SIN_SERVICIO };
