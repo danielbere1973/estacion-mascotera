@@ -20,7 +20,7 @@ type Link_ = {
   sub?: boolean;
 };
 
-// Logística se muestra como grupo desplegable (Seguimiento en vivo y Costos/KM).
+// Logística se muestra como grupo desplegable (Seguimiento en vivo, Costos/KM y Cálculo distancia/$).
 // Dashboard 2 y Cashflow van entre Dashboard y Ventas y no son módulos habilitables:
 // los ven solo los administradores.
 const linksSoloAdminTrasDashboard: Link_[] = [
@@ -46,6 +46,7 @@ const links: Link_[] = MODULOS.filter((m) => !m.grupo && m.modulo !== "LOGISTICA
 const logisticaLinks: Link_[] = [
   { href: "/logistica", label: "Seguimiento en vivo", icon: "📍", exact: true, modulo: "LOGISTICA" },
   { href: "/logistica/costos-km", label: "Costos/KM", icon: "💲", modulo: "LOGISTICA" },
+  { href: "/logistica/calculo-distancia", label: "Cálculo distancia/$", icon: "🧮", modulo: "LOGISTICA" },
 ];
 
 const marketingLinks: Link_[] = [

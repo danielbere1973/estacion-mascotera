@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-// Pestañas de Logística: el seguimiento en vivo y el submódulo Costos/KM.
-export function PestanasLogistica({ activa }: { activa: "seguimiento" | "costos" }) {
+// Pestañas de Logística: el seguimiento en vivo y los submódulos Costos/KM y Cálculo distancia/$.
+export function PestanasLogistica({ activa }: { activa: "seguimiento" | "costos" | "calculo" }) {
   const clase = (esActiva: boolean) =>
     `flex-1 rounded-md px-3 py-2 text-center text-sm font-medium sm:flex-none ${
       esActiva ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"
@@ -13,6 +13,9 @@ export function PestanasLogistica({ activa }: { activa: "seguimiento" | "costos"
       </Link>
       <Link href="/logistica/costos-km" className={clase(activa === "costos")}>
         💲 Costos/KM
+      </Link>
+      <Link href="/logistica/calculo-distancia" className={clase(activa === "calculo")}>
+        🧮 Cálculo distancia/$
       </Link>
     </nav>
   );
