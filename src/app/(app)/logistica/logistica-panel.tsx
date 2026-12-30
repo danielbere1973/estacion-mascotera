@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Combobox } from "@/components/combobox";
 import { INTERVALO_ACTUALIZACION_MS } from "@/lib/seguimiento";
+import { mensajeErrorGeo, obtenerPosicion } from "@/lib/geolocalizacion";
 import { formatoKm } from "@/lib/km-recorridos";
 import { direccionCompleta, linkWaze } from "@/lib/direccion";
 import { PestanasLogistica } from "./pestanas";
@@ -97,24 +98,6 @@ function aPosicion(p: GeolocationPosition): Posicion {
     longitud: p.coords.longitude,
     precision: Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null,
   };
-}
-
-function mensajeErrorGeo(error: GeolocationPositionError) {
-  if (error.code === error.PERMISSION_DENIED) {
-    return "No se dio permiso para usar la ubicación. Habilitalo en la configuración del navegador (en iPhone: Ajustes → Privacidad → Localización → Safari) y volvé a intentar.";
-  }
-  if (error.code === error.TIMEOUT) return "Tardó demasiado en obtener la ubicación. Probá de nuevo.";
-  return "No se pudo obtener la ubicación del celular. Revisá que el GPS esté activado.";
-}
-
-function obtenerPosicion() {
-  return new Promise<GeolocationPosition>((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: true,
-      timeout: 20000,
-      maximumAge: 0,
-    });
-  });
 }
 
 function haceCuanto(fecha: Date | null, ahora: number) {
